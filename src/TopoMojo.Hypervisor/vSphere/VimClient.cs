@@ -1112,22 +1112,44 @@ namespace TopoMojo.Hypervisor.vSphere
                 _props,
                 FilterFactory.CapacityFilter(_res, _pool));
 
-            var nodes = response.returnval
-                .FindType("HostSystem")
+            // morefs are only unique within one vCenter or host, so ids carry its instance
+            string scope = CapacityScope(_sic?.about?.instanceUuid, _config.Host);
+
+            var hosts = response.returnval.FindType("HostSystem");
+
+            var hostNames = hosts.ToDictionary(
+                o => o.obj.Value,
+                o => (string)o.GetProperty("name"));
+
+            var nodes = hosts
                 .Select(o => MapCapacityNode(
                     (string)o.GetProperty("name"),
                     (HostListSummary)o.GetProperty("summary")))
                 .ToArray();
+
+            for (int i = 0; i < nodes.Length; i++)
+                nodes[i].Id = $"{scope}/{hosts[i].obj.Value}";
 
             var stores = new[] { _config.VmStore, _config.DiskStore }
                 .Where(x => !string.IsNullOrWhiteSpace(x))
                 .Select(x => new DatastorePath(x.Replace("{host}", _hostPrefix)).Datastore);
 
             var storage = MapCapacityStorage(
+                scope,
                 response.returnval
                     .FindType("Datastore")
-                    .Select(o => (DatastoreSummary)o.GetProperty("summary")),
+                    .Select(o => new CapacityDatastore(
+                        o.obj.Value,
+                        (DatastoreSummary)o.GetProperty("summary"),
+                        ((DatastoreHostMount[])o.GetProperty("host") ?? [])
+                            .Select(m => hostNames.GetValueOrDefault(m.key?.Value))
+                            .Where(x => x is not null)
+                            .ToArray())),
                 stores);
+
+            var cluster = response.returnval.FindType("ComputeResource").FirstOrDefault();
+            string groupId = $"{scope}/{_res.Value}";
+            string groupName = (string)cluster?.GetProperty("name") ?? _config.Host;
 
             var pool = response.returnval.FindType("ResourcePool").FirstOrDefault();
 
@@ -1138,7 +1160,7 @@ namespace TopoMojo.Hypervisor.vSphere
                     (ResourcePoolRuntimeInfo)pool.GetProperty("runtime"));
 
             foreach (var node in nodes)
-                node.Group = _config.Host;
+                node.Group = groupId;
 
             // Deploy sends a whole gamespace to one client (FindHostByAffinity), and DRS
             // places each vm within that client's cluster. A host affinity rule is mandatory,
@@ -1148,7 +1170,7 @@ namespace TopoMojo.Hypervisor.vSphere
                 Provider = "vsphere",
                 AsOf = DateTimeOffset.UtcNow,
                 Nodes = nodes,
-                Groups = [new HypervisorCapacityGroup { Id = _config.Host, Name = _config.Host, PoolMemoryFreeMb = poolFreeMb }],
+                Groups = [new HypervisorCapacityGroup { Id = groupId, Name = groupName, PoolMemoryFreeMb = poolFreeMb }],
                 Placement = CapacityPlacement.Spread,
                 AffinityPlacement = CapacityPlacement.Node,
                 Storage = storage,
@@ -1180,27 +1202,46 @@ namespace TopoMojo.Hypervisor.vSphere
             };
         }
 
+        internal static string CapacityScope(string instanceUuid, string host)
+            => string.IsNullOrWhiteSpace(instanceUuid) ? host : instanceUuid;
+
+        internal sealed record CapacityDatastore(string Moref, DatastoreSummary Summary, string[] Hosts);
+
+        /// <summary>
+        /// Picks the configured datastores. A datastore is keyed by its url, which names the
+        /// volume, so standalone hosts that each have a local "datastore1" stay apart while a
+        /// shared volume reached through two clients counts once.
+        /// </summary>
         internal static HypervisorCapacityStorage[] MapCapacityStorage(
-            IEnumerable<DatastoreSummary> summaries,
+            string scope,
+            IEnumerable<CapacityDatastore> datastores,
             IEnumerable<string> stores)
         {
             const long mb = 1024 * 1024;
 
             var names = stores.ToHashSet(StringComparer.Ordinal);
 
-            return summaries
-                .Where(x => x is not null && names.Contains(x.name))
-                .GroupBy(x => x.name)
-                .Select(g => g.First())
-                .Select(x => new HypervisorCapacityStorage
+            return datastores
+                .Where(x => x?.Summary is not null && names.Contains(x.Summary.name))
+                .Select(x =>
                 {
-                    Name = x.name,
-                    Shared = x.multipleHostAccessSpecified && x.multipleHostAccess,
-                    Available = x.accessible,
-                    TotalMb = x.capacity / mb,
-                    UsedMb = (x.capacity - x.freeSpace) / mb
+                    bool shared = x.Summary.multipleHostAccessSpecified && x.Summary.multipleHostAccess;
+
+                    return new HypervisorCapacityStorage
+                    {
+                        Id = string.IsNullOrWhiteSpace(x.Summary.url) ? $"{scope}/{x.Moref}" : x.Summary.url,
+                        Name = x.Summary.name,
+                        Node = shared ? null : x.Hosts.FirstOrDefault(),
+                        Shared = shared,
+                        Available = x.Summary.accessible,
+                        TotalMb = x.Summary.capacity / mb,
+                        UsedMb = (x.Summary.capacity - x.Summary.freeSpace) / mb
+                    };
                 })
+                .GroupBy(x => x.Id)
+                .Select(g => g.First())
                 .OrderBy(x => x.Name)
+                .ThenBy(x => x.Node)
                 .ToArray();
         }
 

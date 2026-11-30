@@ -77,6 +77,11 @@ namespace TopoMojo.Hypervisor
 
     public class HypervisorCapacityNode
     {
+        /// <summary>
+        /// Unique across the snapshot. Names can repeat, such as two standalone ESXi hosts
+        /// reached through different clients.
+        /// </summary>
+        public string Id { get; set; }
         public string Name { get; set; }
 
         /// <summary>
@@ -97,6 +102,10 @@ namespace TopoMojo.Hypervisor
 
     public class HypervisorCapacityStorage
     {
+        /// <summary>
+        /// Unique across the snapshot. Local stores on different nodes can share a name.
+        /// </summary>
+        public string Id { get; set; }
         public string Name { get; set; }
 
         /// <summary>

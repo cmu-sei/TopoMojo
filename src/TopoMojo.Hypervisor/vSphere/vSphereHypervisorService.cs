@@ -325,8 +325,8 @@ namespace TopoMojo.Hypervisor.vSphere
         }
 
         /// <summary>
-        /// Merges the snapshots of every client. Each client is its own placement group,
-        /// because Deploy sends a whole gamespace to one client.
+        /// Merges the snapshots of every client. Each cluster or standalone host is its own
+        /// placement group, because Deploy sends a whole gamespace to one client.
         /// </summary>
         internal static HypervisorCapacity Combine(HypervisorCapacity[] results)
         {
@@ -341,20 +341,24 @@ namespace TopoMojo.Hypervisor.vSphere
             {
                 Provider = "vsphere",
                 AsOf = results.Min(x => x.AsOf),
+                // a host range can reach the same cluster through more than one client, so
+                // hosts, clusters and datastores are counted once by id, never by name
                 Nodes = results
                     .SelectMany(x => x.Nodes)
-                    .GroupBy(x => x.Name)
+                    .GroupBy(x => x.Id)
                     .Select(g => g.First())
                     .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Id)
                     .ToArray(),
                 Groups = groups,
                 Placement = CapacityPlacement.Spread,
                 AffinityPlacement = CapacityPlacement.Node,
                 Storage = results
                     .SelectMany(x => x.Storage)
-                    .GroupBy(x => x.Name)
+                    .GroupBy(x => x.Id)
                     .Select(g => g.First())
                     .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Node)
                     .ToArray(),
                 PoolMemoryFreeMb = groups.Length > 0 && groups.All(x => x.PoolMemoryFreeMb.HasValue)
                     ? groups.Sum(x => x.PoolMemoryFreeMb.Value)

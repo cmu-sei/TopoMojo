@@ -153,6 +153,22 @@ namespace TopoMojo.Hypervisor.vSphere
                     propSet = [
                         new PropertySpec
                         {
+                            type = "ComputeResource",
+                            pathSet = ["name"]
+                        }
+                    ],
+                    objectSet = [
+                        new ObjectSpec
+                        {
+                            obj = res //_res
+                        }
+                    ]
+                },
+                new()
+                {
+                    propSet = [
+                        new PropertySpec
+                        {
                             type = "HostSystem",
                             pathSet = ["name", "summary"]
                         }
@@ -179,7 +195,7 @@ namespace TopoMojo.Hypervisor.vSphere
                         new PropertySpec
                         {
                             type = "Datastore",
-                            pathSet = ["summary"]
+                            pathSet = ["summary", "host"]
                         }
                     ],
                     objectSet = [

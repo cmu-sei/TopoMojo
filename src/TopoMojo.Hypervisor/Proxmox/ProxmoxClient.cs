@@ -1349,6 +1349,7 @@ namespace TopoMojo.Hypervisor.Proxmox
                 .Select(g => g.OrderByDescending(x => x.IsAvailable).First())
                 .Select(x => new HypervisorCapacityStorage
                 {
+                    Id = x.Shared ? x.Storage : $"{x.Storage}/{x.Node}",
                     Name = x.Storage,
                     Node = x.Shared ? null : x.Node,
                     Shared = x.Shared,
@@ -1367,6 +1368,7 @@ namespace TopoMojo.Hypervisor.Proxmox
 
             return new HypervisorCapacityNode
             {
+                Id = node.Node,
                 Name = node.Node,
                 Group = CapacityGroup,
                 Available = node.IsOnline,

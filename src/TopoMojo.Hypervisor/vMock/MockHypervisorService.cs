@@ -497,6 +497,7 @@ namespace TopoMojo.Hypervisor.vMock
                 [
                     new HypervisorCapacityNode
                     {
+                        Id = "mock",
                         Name = "mock",
                         Group = "mock",
                         Available = true,
@@ -511,6 +512,7 @@ namespace TopoMojo.Hypervisor.vMock
                 [
                     new HypervisorCapacityStorage
                     {
+                        Id = "mock",
                         Name = "mock",
                         Node = "mock",
                         Available = true,

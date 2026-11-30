@@ -166,24 +166,58 @@ public sealed class CapacityMappingTests
         Assert.Equal(["pve1", "pve2"], storage.Skip(1).Select(x => x.Node));
     }
 
+    private static Vim.CapacityDatastore Ds(string moref, string name, string url, bool shared, params string[] hosts) => new(
+        moref,
+        new DatastoreSummary
+        {
+            name = name, url = url, capacity = 200 * Gb, freeSpace = 150 * Gb, accessible = true,
+            multipleHostAccess = shared, multipleHostAccessSpecified = true
+        },
+        hosts);
+
     [Fact]
     public void VSphereStorageKeepsOnlyTheConfiguredDatastores()
     {
         var storage = Vim.MapCapacityStorage(
-            [
-                new DatastoreSummary { name = "topomojo", capacity = 200 * Gb, freeSpace = 150 * Gb, accessible = true,
-                    multipleHostAccess = true, multipleHostAccessSpecified = true },
-                new DatastoreSummary { name = "other", capacity = Gb, freeSpace = Gb },
-                null
-            ],
+            "vc1",
+            [Ds("ds-1", "topomojo", "ds:///vmfs/volumes/a/", true, "esx1"), Ds("ds-2", "other", "ds:///vmfs/volumes/b/", true), null],
             ["topomojo"]);
 
         var store = Assert.Single(storage);
         Assert.Equal("topomojo", store.Name);
         Assert.True(store.Shared);
-        Assert.True(store.Available);
+        Assert.Null(store.Node);
         Assert.Equal(204800, store.TotalMb);
         Assert.Equal(51200, store.UsedMb);
+    }
+
+    [Fact]
+    public void VSphereLocalStoresWithTheSameNameStayApartAndNameTheirHost()
+    {
+        var storage = Vim.MapCapacityStorage(
+            "x",
+            [Ds("ds-1", "datastore1", "ds:///vmfs/volumes/a/", false, "esx1"), Ds("ds-1", "datastore1", "ds:///vmfs/volumes/b/", false, "esx2")],
+            ["datastore1"]);
+
+        Assert.Equal(["esx1", "esx2"], storage.Select(x => x.Node));
+    }
+
+    [Fact]
+    public void VSphereSharedStoreSeenThroughTwoClientsCountsOnce()
+    {
+        var storage = Vim.MapCapacityStorage(
+            "vc1",
+            [Ds("ds-1", "topomojo", "ds:///vmfs/volumes/a/", true), Ds("ds-9", "topomojo", "ds:///vmfs/volumes/a/", true)],
+            ["topomojo"]);
+
+        Assert.Single(storage);
+    }
+
+    [Fact]
+    public void VSphereScopeFallsBackToTheHostWithoutAnInstanceUuid()
+    {
+        Assert.Equal("uuid", Vim.CapacityScope("uuid", "esx1"));
+        Assert.Equal("esx1", Vim.CapacityScope(null, "esx1"));
     }
 
     [Theory]
@@ -205,9 +239,18 @@ public sealed class CapacityMappingTests
     private static HypervisorCapacity Client(string host, long? poolFreeMb) => new()
     {
         Provider = "vsphere",
-        Nodes = [new HypervisorCapacityNode { Name = $"{host}-esx", Group = host }],
+        Nodes = [new HypervisorCapacityNode { Id = $"{host}/host-1", Name = "esx", Group = host }],
         Groups = [new HypervisorCapacityGroup { Id = host, Name = host, PoolMemoryFreeMb = poolFreeMb }]
     };
+
+    [Fact]
+    public void VSphereHostsWithTheSameNameOnDifferentClientsStayApart()
+    {
+        var capacity = TopoMojo.Hypervisor.vSphere.VSphereHypervisorService.Combine(
+            [Client("a", null), Client("b", null)]);
+
+        Assert.Equal(2, capacity.Nodes.Length);
+    }
 
     [Fact]
     public void VSphereKeepsEachClientAsItsOwnGroup()
