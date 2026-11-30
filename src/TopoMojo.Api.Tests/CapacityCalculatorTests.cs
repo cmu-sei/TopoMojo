@@ -2,6 +2,7 @@
 // Released under a 3 Clause BSD-style license. See LICENSE.md in the project root for license information.
 
 using System;
+using System.Linq;
 using TopoMojo.Api.Models;
 using TopoMojo.Api.Services;
 using TopoMojo.Hypervisor;
@@ -18,17 +19,25 @@ public class CapacityCalculatorTests
         Variant = variant
     };
 
-    private static HypervisorCapacityNode Node(string name, long totalMb, long usedMb, bool available = true) => new()
+    private static HypervisorCapacityNode Node(string name, long totalMb, long usedMb, bool available = true, string group = "g") => new()
     {
-        Name = name, Available = available, MemoryTotalMb = totalMb, MemoryUsedMb = usedMb, CpuCores = 8, CpuUsagePercent = 50
+        Name = name, Group = group, Available = available, MemoryTotalMb = totalMb, MemoryUsedMb = usedMb, CpuCores = 8, CpuUsagePercent = 50
     };
 
     private static HypervisorCapacity Capacity(long? poolFreeMb, params HypervisorCapacityNode[] nodes) => new()
     {
-        Provider = "test", AsOf = DateTimeOffset.UnixEpoch, Nodes = nodes, PoolMemoryFreeMb = poolFreeMb
+        Provider = "test",
+        AsOf = DateTimeOffset.UnixEpoch,
+        Nodes = nodes,
+        Groups = [new HypervisorCapacityGroup { Id = "g", PoolMemoryFreeMb = poolFreeMb }],
+        Placement = CapacityPlacement.Spread,
+        AffinityPlacement = CapacityPlacement.Node
     };
 
-    private static WorkspaceDemand Demand(long memoryMb) => new() { VmCount = 1, MemoryMb = memoryMb, Vcpu = 1 };
+    private static WorkspaceDemand Demand(params long[] vmMemoryMb) => new()
+    {
+        VmCount = vmMemoryMb.Length, MemoryMb = vmMemoryMb.Sum(), Vcpu = vmMemoryMb.Length, VmMemoryMb = vmMemoryMb
+    };
 
     [Fact]
     public void Demand_SumsRamInMbAndSocketsTimesCores()
@@ -137,13 +146,75 @@ public class CapacityCalculatorTests
     }
 
     [Fact]
-    public void Fit_HostAffinityNeedsTheWholeGamespaceOnOneHost()
+    public void Fit_NodePlacementNeedsTheWholeGamespaceOnOneHost()
     {
-        // two hosts with 3 GB free each: 6 GB total, but a 4 GB gamespace fits on neither
+        // two hosts with 3 GB free each: two 2 GB vms spread one per host, but neither host takes both
         var capacity = Capacity(null, Node("a", 3072, 0), Node("b", 3072, 0));
 
-        Assert.Equal(1, CapacityCalculator.Fit(Demand(4096), capacity, 1, 0, false).Fits);
-        Assert.Equal(0, CapacityCalculator.Fit(Demand(4096), capacity, 1, 0, true).Fits);
+        var spread = CapacityCalculator.Fit(Demand(2048, 2048), capacity, 1, 0, hostAffinity: false);
+        var node = CapacityCalculator.Fit(Demand(2048, 2048), capacity, 1, 0, hostAffinity: true);
+
+        Assert.Equal(1, spread.Fits);
+        Assert.Equal(CapacityPlacement.Spread, spread.Placement);
+        Assert.Equal(0, node.Fits);
+        Assert.Equal(CapacityPlacement.Node, node.Placement);
+    }
+
+    [Fact]
+    public void Fit_SpreadPlacementStillNeedsEachVmToFitOnANode()
+    {
+        // 6 GB free in total, but a 4 GB vm fits on neither host
+        var fit = CapacityCalculator.Fit(Demand(4096), Capacity(null, Node("a", 3072, 0), Node("b", 3072, 0)), 1, 0, false);
+
+        Assert.Equal(0, fit.Fits);
+    }
+
+    [Fact]
+    public void Fit_ProviderDecidesWhatAffinityMeans()
+    {
+        // Proxmox without HA ignores host affinity, so it reports spread for both
+        var capacity = Capacity(null, Node("a", 3072, 0), Node("b", 3072, 0));
+        capacity.AffinityPlacement = CapacityPlacement.Spread;
+
+        Assert.Equal(1, CapacityCalculator.Fit(Demand(2048, 2048), capacity, 1, 0, hostAffinity: true).Fits);
+    }
+
+    [Fact]
+    public void Fit_AGamespaceGoesWholeToOneGroup()
+    {
+        // vSphere host range: two clients with 10 GB free each, 12 GB gamespace fits in neither
+        var capacity = Capacity(null, Node("a", 10240, 0, group: "x"), Node("b", 10240, 0, group: "y"));
+        capacity.Groups = [new HypervisorCapacityGroup { Id = "x" }, new HypervisorCapacityGroup { Id = "y" }];
+
+        Assert.Equal(0, CapacityCalculator.Fit(Demand(6144, 6144), capacity, 1, 0, false).Fits);
+        Assert.Equal(2, CapacityCalculator.Fit(Demand(4096, 4096), capacity, 1, 0, false).Fits);
+    }
+
+    [Fact]
+    public void Fit_PoolLimitIsAppliedPerGroup()
+    {
+        // group x is capped at 2 GB, group y is unlimited with 8 GB free
+        var capacity = Capacity(null, Node("a", 8192, 0, group: "x"), Node("b", 8192, 0, group: "y"));
+        capacity.Groups =
+        [
+            new HypervisorCapacityGroup { Id = "x", PoolMemoryFreeMb = 2048 },
+            new HypervisorCapacityGroup { Id = "y" }
+        ];
+
+        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 1, 0, false);
+
+        Assert.Equal(10, fit.Fits);
+        Assert.Equal(10240, fit.MemoryFreeMb);
+        Assert.Equal("pool", fit.LimitedBy);
+    }
+
+    [Fact]
+    public void FitGroup_PacksLargestVmsFirst()
+    {
+        // two 8 GB hosts take two 4 + 2 + 2 GB gamespaces with nothing left over
+        Assert.Equal(2, CapacityCalculator.FitGroup([8192, 8192], null, [4096, 2048, 2048], CapacityPlacement.Spread));
+        // 12 GB free in total holds one 8 GB gamespace, and the 4 GB host can't take a second 4 GB vm
+        Assert.Equal(1, CapacityCalculator.FitGroup([8192, 4096], null, [4096, 2048, 2048], CapacityPlacement.Spread));
     }
 
     [Fact]

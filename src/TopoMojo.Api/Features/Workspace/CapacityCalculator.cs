@@ -38,6 +38,12 @@ namespace TopoMojo.Api.Services
                 .First();
         }
 
+        /// <summary>
+        /// Upper bound on a fit, so a tiny gamespace on a large cluster can't run the
+        /// packing loop for long.
+        /// </summary>
+        internal const int MaxFits = 100_000;
+
         public static WorkspaceCapacity Fit(
             WorkspaceDemand demand,
             HypervisorCapacity capacity,
@@ -47,32 +53,35 @@ namespace TopoMojo.Api.Services
         {
             headroomPercent = Math.Clamp(headroomPercent, 0, 90);
 
-            var free = capacity.Nodes
-                .Select(n => NodeFreeMb(n, headroomPercent))
+            string placement = hostAffinity ? capacity.AffinityPlacement : capacity.Placement;
+
+            // nodes with no group, or a group the snapshot doesn't list, form one group with no pool limit
+            var pools = capacity.Groups
+                .Where(g => g.Id is not null)
+                .GroupBy(g => g.Id)
+                .ToDictionary(g => g.Key, g => g.First().PoolMemoryFreeMb);
+
+            var groups = capacity.Nodes
+                .GroupBy(n => n.Group ?? "")
+                .Select(g => new GroupFree(
+                    g.Select(n => NodeFreeMb(n, headroomPercent)).ToArray(),
+                    pools.GetValueOrDefault(g.Key)))
                 .ToArray();
 
-            long hostFreeMb = free.Sum();
-            long freeMb = capacity.PoolMemoryFreeMb.HasValue
-                ? Math.Min(hostFreeMb, capacity.PoolMemoryFreeMb.Value)
-                : hostFreeMb;
+            long freeMb = groups.Sum(g => Math.Min(g.Nodes.Sum(), g.PoolMb ?? long.MaxValue));
 
             int? fits = null;
             string limitedBy = null;
 
             if (demand.MemoryMb > 0)
             {
-                // With host affinity every vm of a gamespace lands on one host, so a
-                // gamespace has to fit whole into a single host's free memory.
-                long hostFits = hostAffinity
-                    ? free.Sum(f => f / demand.MemoryMb)
-                    : hostFreeMb / demand.MemoryMb;
+                long[] vms = demand.VmMemoryMb.Length > 0 ? demand.VmMemoryMb : [demand.MemoryMb];
 
-                long poolFits = capacity.PoolMemoryFreeMb.HasValue
-                    ? capacity.PoolMemoryFreeMb.Value / demand.MemoryMb
-                    : long.MaxValue;
+                long withPools = groups.Sum(g => FitGroup(g.Nodes, g.PoolMb, vms, placement));
+                long hostsOnly = groups.Sum(g => FitGroup(g.Nodes, null, vms, placement));
 
-                fits = (int)Math.Min(Math.Min(hostFits, poolFits), int.MaxValue);
-                limitedBy = poolFits < hostFits ? "pool" : "memory";
+                fits = (int)Math.Min(withPools, MaxFits);
+                limitedBy = withPools < hostsOnly ? "pool" : "memory";
             }
 
             var available = capacity.Nodes.Where(n => n.Available).ToArray();
@@ -87,6 +96,7 @@ namespace TopoMojo.Api.Services
                 Sufficient = fits is null || fits >= requested,
                 LimitedBy = limitedBy,
                 HeadroomPercent = headroomPercent,
+                Placement = placement,
                 PerInstance = demand,
                 MemoryFreeMb = freeMb,
                 MemoryTotalMb = available.Sum(n => n.MemoryTotalMb),
@@ -95,6 +105,57 @@ namespace TopoMojo.Api.Services
                     ? Math.Round(available.Sum(n => n.CpuUsagePercent * n.CpuCores) / cores, 1)
                     : 0
             };
+        }
+
+        private sealed record GroupFree(long[] Nodes, long? PoolMb);
+
+        /// <summary>
+        /// How many gamespaces one group takes. With node placement each gamespace has to fit
+        /// whole on one node. With spread placement each vm goes to a node on its own; the vms
+        /// are packed largest first onto the node with the most free memory, which is close to
+        /// how DRS and the Proxmox node pick behave.
+        /// </summary>
+        internal static long FitGroup(long[] nodeFreeMb, long? poolFreeMb, long[] vmMemoryMb, string placement)
+        {
+            long total = vmMemoryMb.Sum();
+
+            if (total <= 0 || nodeFreeMb.Length == 0)
+                return 0;
+
+            long poolFits = poolFreeMb.HasValue ? poolFreeMb.Value / total : MaxFits;
+
+            if (placement == CapacityPlacement.Node)
+                return Math.Min(Math.Min(nodeFreeMb.Sum(f => f / total), poolFits), MaxFits);
+
+            long bound = Math.Min(Math.Min(nodeFreeMb.Sum() / total, poolFits), MaxFits);
+
+            var sizes = vmMemoryMb.OrderByDescending(x => x).ToArray();
+            var left = (long[])nodeFreeMb.Clone();
+            var trial = new long[left.Length];
+            long count = 0;
+
+            while (count < bound)
+            {
+                Array.Copy(left, trial, left.Length);
+
+                foreach (long size in sizes)
+                {
+                    int best = 0;
+                    for (int i = 1; i < trial.Length; i++)
+                        if (trial[i] > trial[best])
+                            best = i;
+
+                    if (trial[best] < size)
+                        return count;
+
+                    trial[best] -= size;
+                }
+
+                (left, trial) = (trial, left);
+                count++;
+            }
+
+            return count;
         }
 
         private static long NodeFreeMb(HypervisorCapacityNode node, int headroomPercent)
@@ -110,6 +171,7 @@ namespace TopoMojo.Api.Services
         private static WorkspaceDemand Sum(IEnumerable<ConvergedTemplate> templates, int players, int replicaLimit)
         {
             var demand = new WorkspaceDemand();
+            var vms = new List<long>();
 
             foreach (var template in templates)
             {
@@ -122,10 +184,15 @@ namespace TopoMojo.Api.Services
 
                 replicas = Math.Max(replicas, 1);
 
+                long memoryMb = (long)(vm.Ram > 0 ? vm.Ram : 1) * 1024;
+
                 demand.VmCount += replicas;
-                demand.MemoryMb += replicas * (long)(vm.Ram > 0 ? vm.Ram : 1) * 1024;
+                demand.MemoryMb += replicas * memoryMb;
                 demand.Vcpu += replicas * Vcpu(vm.Cpu);
+                vms.AddRange(Enumerable.Repeat(memoryMb, replicas));
             }
+
+            demand.VmMemoryMb = [.. vms];
 
             return demand;
         }

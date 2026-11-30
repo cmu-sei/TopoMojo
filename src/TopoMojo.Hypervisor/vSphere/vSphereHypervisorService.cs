@@ -321,9 +321,22 @@ namespace TopoMojo.Hypervisor.vSphere
             if (results.Length == 0)
                 throw new InvalidOperationException("No vSphere host returned capacity.");
 
-            // A host range can reach the same cluster through more than one client, so
-            // hosts and datastores are counted once by name. A pool limit only binds when every client
-            // has one; an unlimited pool anywhere leaves the hosts to decide.
+            return Combine(results);
+        }
+
+        /// <summary>
+        /// Merges the snapshots of every client. Each client is its own placement group,
+        /// because Deploy sends a whole gamespace to one client.
+        /// </summary>
+        internal static HypervisorCapacity Combine(HypervisorCapacity[] results)
+        {
+            var groups = results
+                .SelectMany(x => x.Groups)
+                .GroupBy(x => x.Id)
+                .Select(g => g.First())
+                .OrderBy(x => x.Id)
+                .ToArray();
+
             return new HypervisorCapacity
             {
                 Provider = "vsphere",
@@ -334,14 +347,17 @@ namespace TopoMojo.Hypervisor.vSphere
                     .Select(g => g.First())
                     .OrderBy(x => x.Name)
                     .ToArray(),
+                Groups = groups,
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = CapacityPlacement.Node,
                 Storage = results
                     .SelectMany(x => x.Storage)
                     .GroupBy(x => x.Name)
                     .Select(g => g.First())
                     .OrderBy(x => x.Name)
                     .ToArray(),
-                PoolMemoryFreeMb = results.All(x => x.PoolMemoryFreeMb.HasValue)
-                    ? results.Sum(x => x.PoolMemoryFreeMb.Value)
+                PoolMemoryFreeMb = groups.Length > 0 && groups.All(x => x.PoolMemoryFreeMb.HasValue)
+                    ? groups.Sum(x => x.PoolMemoryFreeMb.Value)
                     : null
             };
         }

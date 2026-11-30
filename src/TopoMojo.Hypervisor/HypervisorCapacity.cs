@@ -18,14 +18,59 @@ namespace TopoMojo.Hypervisor
         public HypervisorCapacityNode[] Nodes { get; set; } = [];
 
         /// <summary>
+        /// The places a gamespace is deployed into as a whole: a vSphere client (a cluster or
+        /// a standalone host), or the Proxmox cluster. Every node belongs to one group.
+        /// </summary>
+        public HypervisorCapacityGroup[] Groups { get; set; } = [];
+
+        /// <summary>
+        /// How the vms of a gamespace without host affinity are placed. One of
+        /// <see cref="CapacityPlacement"/>.
+        /// </summary>
+        public string Placement { get; set; } = CapacityPlacement.Spread;
+
+        /// <summary>
+        /// How the vms of a gamespace with host affinity are placed. One of
+        /// <see cref="CapacityPlacement"/>.
+        /// </summary>
+        public string AffinityPlacement { get; set; } = CapacityPlacement.Node;
+
+        /// <summary>
         /// The storage named by Pod:VmStore and Pod:DiskStore. Shared storage appears once;
         /// local storage appears once per node that has it.
         /// </summary>
         public HypervisorCapacityStorage[] Storage { get; set; } = [];
 
         /// <summary>
-        /// Memory still available to the TopoMojo resource pool when the pool has a limit
-        /// (vSphere). Null when the pool is unlimited or the hypervisor has no pools.
+        /// Memory still available to TopoMojo under resource pool limits, summed across groups,
+        /// when every group has a limit (vSphere). Null when any group is unlimited or the
+        /// hypervisor has no pools.
+        /// </summary>
+        public long? PoolMemoryFreeMb { get; set; }
+    }
+
+    public static class CapacityPlacement
+    {
+        /// <summary>
+        /// A gamespace goes to one group, and each of its vms goes to whichever node of that
+        /// group the hypervisor picks.
+        /// </summary>
+        public const string Spread = "spread";
+
+        /// <summary>
+        /// Every vm of a gamespace goes to the same node.
+        /// </summary>
+        public const string Node = "node";
+    }
+
+    public class HypervisorCapacityGroup
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Memory left under the resource pool limits that apply to this group. Null when no
+        /// limit applies.
         /// </summary>
         public long? PoolMemoryFreeMb { get; set; }
     }
@@ -33,6 +78,11 @@ namespace TopoMojo.Hypervisor
     public class HypervisorCapacityNode
     {
         public string Name { get; set; }
+
+        /// <summary>
+        /// Id of the <see cref="HypervisorCapacityGroup"/> the node belongs to.
+        /// </summary>
+        public string Group { get; set; }
 
         /// <summary>
         /// False for nodes that are offline, disconnected, or in maintenance. Their

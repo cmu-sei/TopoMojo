@@ -1131,17 +1131,28 @@ namespace TopoMojo.Hypervisor.vSphere
 
             var pool = response.returnval.FindType("ResourcePool").FirstOrDefault();
 
+            long? poolFreeMb = pool is null
+                ? null
+                : PoolMemoryFreeMb(
+                    (ResourceConfigSpec)pool.GetProperty("config"),
+                    (ResourcePoolRuntimeInfo)pool.GetProperty("runtime"));
+
+            foreach (var node in nodes)
+                node.Group = _config.Host;
+
+            // Deploy sends a whole gamespace to one client (FindHostByAffinity), and DRS
+            // places each vm within that client's cluster. A host affinity rule is mandatory,
+            // so with affinity every vm lands on the same ESXi host.
             return new HypervisorCapacity
             {
                 Provider = "vsphere",
                 AsOf = DateTimeOffset.UtcNow,
                 Nodes = nodes,
+                Groups = [new HypervisorCapacityGroup { Id = _config.Host, Name = _config.Host, PoolMemoryFreeMb = poolFreeMb }],
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = CapacityPlacement.Node,
                 Storage = storage,
-                PoolMemoryFreeMb = pool is null
-                    ? null
-                    : PoolMemoryFreeMb(
-                        (ResourceConfigSpec)pool.GetProperty("config"),
-                        (ResourcePoolRuntimeInfo)pool.GetProperty("runtime"))
+                PoolMemoryFreeMb = poolFreeMb
             };
         }
 

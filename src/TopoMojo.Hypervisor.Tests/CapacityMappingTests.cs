@@ -185,4 +185,41 @@ public sealed class CapacityMappingTests
         Assert.Equal(204800, store.TotalMb);
         Assert.Equal(51200, store.UsedMb);
     }
+
+    [Theory]
+    [InlineData(true, CapacityPlacement.Node)]
+    [InlineData(false, CapacityPlacement.Spread)]
+    public void ProxmoxHostAffinityOnlyKeepsVmsTogetherWithHA(bool enableHA, string expected)
+    {
+        Assert.Equal(expected, ProxmoxClient.AffinityPlacement(enableHA));
+    }
+
+    [Fact]
+    public void ProxmoxNodesAllBelongToTheClusterGroup()
+    {
+        var node = ProxmoxClient.MapCapacityNode(new ClusterResource { ResourceType = ClusterResourceType.Node, Node = "pve1" });
+
+        Assert.Equal("cluster", node.Group);
+    }
+
+    private static HypervisorCapacity Client(string host, long? poolFreeMb) => new()
+    {
+        Provider = "vsphere",
+        Nodes = [new HypervisorCapacityNode { Name = $"{host}-esx", Group = host }],
+        Groups = [new HypervisorCapacityGroup { Id = host, Name = host, PoolMemoryFreeMb = poolFreeMb }]
+    };
+
+    [Fact]
+    public void VSphereKeepsEachClientAsItsOwnGroup()
+    {
+        var capacity = TopoMojo.Hypervisor.vSphere.VSphereHypervisorService.Combine(
+            [Client("a", 2048), Client("b", null)]);
+
+        Assert.Equal(["a", "b"], capacity.Groups.Select(g => g.Id));
+        Assert.Equal(2048, capacity.Groups[0].PoolMemoryFreeMb);
+        Assert.Null(capacity.Groups[1].PoolMemoryFreeMb);
+        Assert.Null(capacity.PoolMemoryFreeMb);
+        Assert.Equal(CapacityPlacement.Spread, capacity.Placement);
+        Assert.Equal(CapacityPlacement.Node, capacity.AffinityPlacement);
+    }
 }

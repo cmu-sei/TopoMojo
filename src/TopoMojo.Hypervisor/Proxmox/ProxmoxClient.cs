@@ -1311,9 +1311,22 @@ namespace TopoMojo.Hypervisor.Proxmox
                 Provider = "proxmox",
                 AsOf = DateTimeOffset.UtcNow,
                 Nodes = nodes.Select(MapCapacityNode).OrderBy(x => x.Name).ToArray(),
+                Groups = [new HypervisorCapacityGroup { Id = CapacityGroup, Name = CapacityGroup }],
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = AffinityPlacement(_config.EnableHA),
                 Storage = MapCapacityStorage(storage, [_config.VmStore, _config.DiskStore])
             };
         }
+
+        private const string CapacityGroup = "cluster";
+
+        /// <summary>
+        /// Deploy picks a node for each vm on its own (GetTargetNode). Host affinity only keeps
+        /// a gamespace's vms together through an HA resource-affinity rule, which needs EnableHA;
+        /// without it the vms stay wherever they were placed.
+        /// </summary>
+        internal static string AffinityPlacement(bool enableHA)
+            => enableHA ? CapacityPlacement.Node : CapacityPlacement.Spread;
 
         /// <summary>
         /// Picks the storage TopoMojo deploys to out of the cluster's storage list. Proxmox
@@ -1355,6 +1368,7 @@ namespace TopoMojo.Hypervisor.Proxmox
             return new HypervisorCapacityNode
             {
                 Name = node.Node,
+                Group = CapacityGroup,
                 Available = node.IsOnline,
                 MemoryTotalMb = (long)(node.MemorySize / mb),
                 MemoryUsedMb = (long)(node.MemoryUsage / mb),

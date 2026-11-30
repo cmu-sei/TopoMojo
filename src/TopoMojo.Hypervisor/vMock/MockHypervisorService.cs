@@ -498,6 +498,7 @@ namespace TopoMojo.Hypervisor.vMock
                     new HypervisorCapacityNode
                     {
                         Name = "mock",
+                        Group = "mock",
                         Available = true,
                         MemoryTotalMb = 65536,
                         MemoryUsedMb = 16384,
@@ -505,6 +506,7 @@ namespace TopoMojo.Hypervisor.vMock
                         CpuUsagePercent = 10
                     }
                 ],
+                Groups = [new HypervisorCapacityGroup { Id = "mock", Name = "mock" }],
                 Storage =
                 [
                     new HypervisorCapacityStorage

@@ -156,6 +156,13 @@ namespace TopoMojo.Api.Models
         /// </summary>
         public string LimitedBy { get; set; }
         public int HeadroomPercent { get; set; }
+
+        /// <summary>
+        /// How the hypervisor places this workspace's vms: "spread" when each vm can go to
+        /// any node of the cluster or host a gamespace is sent to, "node" when a gamespace
+        /// has to fit whole on one node.
+        /// </summary>
+        public string Placement { get; set; }
         public WorkspaceDemand PerInstance { get; set; }
         public long MemoryFreeMb { get; set; }
         public long MemoryTotalMb { get; set; }
@@ -173,5 +180,11 @@ namespace TopoMojo.Api.Models
         public int VmCount { get; set; }
         public long MemoryMb { get; set; }
         public int Vcpu { get; set; }
+
+        /// <summary>
+        /// Memory of each vm, replicas expanded. Used to pack vms onto nodes.
+        /// </summary>
+        [JsonIgnore]
+        public long[] VmMemoryMb { get; set; } = [];
     }
 }
