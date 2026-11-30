@@ -464,10 +464,15 @@ namespace TopoMojo.Api.Services
         {
             var workspace = await _store.LoadWithParents(id);
 
+            var spec = string.IsNullOrEmpty(workspace.Challenge)
+                ? new ChallengeSpec()
+                : JsonSerializer.Deserialize<ChallengeSpec>(workspace.Challenge, JsonOptions);
+
             var demand = CapacityCalculator.Demand(
                 Mapper.Map<ConvergedTemplate[]>(workspace.Templates),
                 request.Players,
-                CoreOptions.ReplicaLimit
+                CoreOptions.ReplicaLimit,
+                spec.Variants.Count
             );
 
             var capacity = await GetHypervisorCapacity();

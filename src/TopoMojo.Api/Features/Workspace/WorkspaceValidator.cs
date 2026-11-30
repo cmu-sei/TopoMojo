@@ -98,8 +98,8 @@ namespace TopoMojo.Api.Validators
         {
             if (model.Count < 1 || model.Count > WorkspaceCapacityRequest.MaxCount)
                 Problems.Add(new Problem(key, $"count must be between 1 and {WorkspaceCapacityRequest.MaxCount}"));
-            if (model.Players < 1)
-                Problems.Add(new Problem(key, "players must be at least 1"));
+            if (model.Players < 1 || model.Players > WorkspaceCapacityRequest.MaxPlayers)
+                Problems.Add(new Problem(key, $"players must be between 1 and {WorkspaceCapacityRequest.MaxPlayers}"));
         }
 
         private static async Task Validate(string key, ChallengeSpec model)

@@ -1,6 +1,7 @@
 // Copyright 2026 Carnegie Mellon University. All Rights Reserved.
 // Released under a 3 Clause BSD-style license. See LICENSE.md in the project root for license information.
 
+using System.Text.Json;
 using TopoMojo.Api.Models;
 using TopoMojo.Hypervisor;
 
@@ -18,9 +19,20 @@ namespace TopoMojo.Api.Services
         /// (0 deploys as 1 GB), cpu as "sockets x cores", replicas expanded and capped
         /// at the replica limit. A workspace with variants is sized by its largest one.
         /// </summary>
-        public static WorkspaceDemand Demand(IEnumerable<ConvergedTemplate> templates, int players, int replicaLimit)
+        /// <param name="variantCount">Variants the challenge defines. Deploy only picks
+        /// variants 1 through this count (1 when there are none), so a template for a
+        /// variant beyond it never deploys and is left out.</param>
+        public static WorkspaceDemand Demand(
+            IEnumerable<ConvergedTemplate> templates,
+            int players,
+            int replicaLimit,
+            int variantCount = int.MaxValue)
         {
-            var list = templates.ToArray();
+            int deployable = Math.Max(variantCount, 1);
+
+            var list = templates
+                .Where(t => t.Variant <= deployable)
+                .ToArray();
 
             var variants = list
                 .Where(t => t.Variant > 0)
@@ -71,7 +83,7 @@ namespace TopoMojo.Api.Services
             int? fits = null;
             string limitedBy = null;
 
-            if (demand.MemoryMb > 0)
+            if (demand.MemoryMb > 0 && !demand.MemoryUnknown)
             {
                 long[] vms = demand.VmMemoryMb.Length > 0 ? demand.VmMemoryMb : [demand.MemoryMb];
 
@@ -92,7 +104,8 @@ namespace TopoMojo.Api.Services
                 Requested = requested,
                 Fits = fits,
                 Sufficient = fits is null || fits >= requested,
-                LimitedBy = limitedBy,
+                EstimateUnknown = demand.MemoryUnknown,
+                LimitedBy = fits is null || fits >= requested ? null : limitedBy,
                 HeadroomPercent = headroomPercent,
                 Placement = placement,
                 PerInstance = demand,
@@ -191,7 +204,20 @@ namespace TopoMojo.Api.Services
 
             foreach (var template in templates)
             {
-                var vm = new TemplateUtility(template.Detail).AsTemplate();
+                VmTemplate vm;
+
+                try
+                {
+                    vm = new TemplateUtility(template.Detail).AsTemplate();
+                }
+                catch (JsonException)
+                {
+                    // Deploy substitutes a challenge's ##macros## into Detail before it parses
+                    // it; here they are still raw, so a macro in a number such as "ram" can't
+                    // be read. The size of this vm is not known until a gamespace is deployed.
+                    demand.MemoryUnknown = true;
+                    continue;
+                }
 
                 // matches the replica expansion in GamespaceService.Deploy
                 int replicas = template.Replicas < 0

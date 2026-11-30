@@ -123,6 +123,7 @@ namespace TopoMojo.Api.Models
     public class WorkspaceCapacityRequest
     {
         public const int MaxCount = 1000;
+        public const int MaxPlayers = 1000;
 
         /// <summary>
         /// Number of gamespaces the facilitator intends to launch.
@@ -151,8 +152,15 @@ namespace TopoMojo.Api.Models
         public bool Sufficient { get; set; }
 
         /// <summary>
-        /// "memory" when host memory limits the fit, "pool" when the resource pool limit
-        /// does. Null when nothing limits it.
+        /// True when a template's size depends on a challenge macro that is only resolved at
+        /// launch, so no fit is reported. Fits is null and Sufficient is true.
+        /// </summary>
+        public bool EstimateUnknown { get; set; }
+
+        /// <summary>
+        /// What caps the fit when fewer gamespaces fit than were requested: "memory" when
+        /// host memory does, "pool" when a resource pool limit does. Null when everything
+        /// requested fits.
         /// </summary>
         public string LimitedBy { get; set; }
         public int HeadroomPercent { get; set; }
@@ -180,6 +188,12 @@ namespace TopoMojo.Api.Models
         public int VmCount { get; set; }
         public long MemoryMb { get; set; }
         public int Vcpu { get; set; }
+
+        /// <summary>
+        /// A template's ram could not be read because it holds a challenge macro.
+        /// </summary>
+        [JsonIgnore]
+        public bool MemoryUnknown { get; set; }
 
         /// <summary>
         /// Memory of each vm, replicas expanded. Used to pack vms onto nodes.

@@ -82,6 +82,50 @@ public class CapacityCalculatorTests
         Assert.Equal(10 * 1024, demand.MemoryMb);
     }
 
+    [Fact]
+    public void Demand_ARamMacroMakesTheEstimateUnknownInsteadOfThrowing()
+    {
+        var macro = new ConvergedTemplate { Detail = "{\"ram\":##ram##,\"cpu\":\"1\"}" };
+
+        var demand = CapacityCalculator.Demand([Vm(2, "1"), macro], players: 1, replicaLimit: 5);
+        var fit = CapacityCalculator.Fit(demand, Capacity(null, Node("a", 10240, 0)), 3, 0, false);
+
+        Assert.True(demand.MemoryUnknown);
+        Assert.True(fit.EstimateUnknown);
+        Assert.Null(fit.Fits);
+        Assert.True(fit.Sufficient);
+    }
+
+    [Fact]
+    public void Demand_LeavesOutVariantsTheChallengeDoesNotDefine()
+    {
+        // two variants defined: an orphan variant 3 template never deploys
+        var demand = CapacityCalculator.Demand(
+            [Vm(2, "1", variant: 1), Vm(4, "1", variant: 2), Vm(64, "1", variant: 3)],
+            players: 1, replicaLimit: 5, variantCount: 2);
+
+        Assert.Equal(4 * 1024, demand.MemoryMb);
+    }
+
+    [Fact]
+    public void Demand_NoChallengeVariantsStillDeploysVariantOne()
+    {
+        var demand = CapacityCalculator.Demand(
+            [Vm(2, "1", variant: 1), Vm(8, "1", variant: 2)],
+            players: 1, replicaLimit: 5, variantCount: 0);
+
+        Assert.Equal(2 * 1024, demand.MemoryMb);
+    }
+
+    [Fact]
+    public void Fit_LimitedByIsOnlySetWhenFewerFitThanRequested()
+    {
+        var capacity = Capacity(null, Node("a", 10240, 0));
+
+        Assert.Null(CapacityCalculator.Fit(Demand(1024), capacity, 1, 0, false).LimitedBy);
+        Assert.Equal("memory", CapacityCalculator.Fit(Demand(1024), capacity, 11, 0, false).LimitedBy);
+    }
+
     [Theory]
     [InlineData("2x4", 8)]
     [InlineData("4", 4)]
@@ -102,7 +146,7 @@ public class CapacityCalculatorTests
         Assert.Equal(6144, fit.MemoryFreeMb);
         Assert.Equal(3, fit.Fits);
         Assert.True(fit.Sufficient);
-        Assert.Equal("memory", fit.LimitedBy);
+        Assert.Null(fit.LimitedBy);
     }
 
     [Fact]
@@ -138,7 +182,7 @@ public class CapacityCalculatorTests
     [Fact]
     public void Fit_PoolLimitWinsWhenTighter()
     {
-        var fit = CapacityCalculator.Fit(Demand(1024), Capacity(3072, Node("a", 10240, 0)), 1, 0, false);
+        var fit = CapacityCalculator.Fit(Demand(1024), Capacity(3072, Node("a", 10240, 0)), 4, 0, false);
 
         Assert.Equal(3072, fit.MemoryFreeMb);
         Assert.Equal(3, fit.Fits);
@@ -201,7 +245,7 @@ public class CapacityCalculatorTests
             new HypervisorCapacityGroup { Id = "y" }
         ];
 
-        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 1, 0, false);
+        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 11, 0, false);
 
         Assert.Equal(10, fit.Fits);
         Assert.Equal(10240, fit.MemoryFreeMb);
@@ -215,7 +259,7 @@ public class CapacityCalculatorTests
         var capacity = Capacity(null, Node("a", 10240, 2048));
         capacity.Groups[0].EffectiveMemoryMb = 8192;
 
-        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 1, 0, false);
+        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 7, 0, false);
 
         Assert.Equal(6, fit.Fits);
         Assert.Equal("pool", fit.LimitedBy);
