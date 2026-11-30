@@ -28,6 +28,7 @@ namespace TopoMojo.Api.Services
         private readonly IHypervisorService _pod = podService;
         private readonly IMemoryCache _cache = localCache;
         private const string CapacityCacheKey = "hypervisor:capacity";
+        private static readonly SemaphoreSlim CapacityLock = new(1, 1);
 
         /// <summary>
         /// List workspace summaries.
@@ -458,7 +459,7 @@ namespace TopoMojo.Api.Services
         /// </summary>
         /// <param name="id">Workspace Id</param>
         /// <param name="request"></param>
-        /// <param name="includeNodes">Include per-host figures</param>
+        /// <param name="includeNodes">Admin view: include per-host and cluster-wide figures</param>
         /// <returns></returns>
         public async Task<WorkspaceCapacity> GetCapacity(string id, WorkspaceCapacityRequest request, bool includeNodes)
         {
@@ -488,25 +489,51 @@ namespace TopoMojo.Api.Services
             result.WorkspaceId = id;
 
             if (includeNodes)
+            {
                 result.Nodes = capacity.Nodes;
+            }
+            else
+            {
+                CapacityCalculator.WithoutClusterTotals(result);
+            }
 
             return result;
         }
 
         /// <summary>
-        /// Current hypervisor figures, cached for Core:CapacityCacheSeconds. A failed read
-        /// is not cached.
+        /// Current hypervisor figures, cached for Core:CapacityCacheSeconds. Concurrent
+        /// callers share one read, and a failed or partial read is not cached.
         /// </summary>
         /// <returns></returns>
         public async Task<HypervisorCapacity> GetHypervisorCapacity()
         {
-            return await _cache.GetOrCreateAsync(CapacityCacheKey, entry =>
+            if (_cache.TryGetValue(CapacityCacheKey, out HypervisorCapacity cached))
+                return cached;
+
+            await CapacityLock.WaitAsync();
+
+            try
             {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(
-                    Math.Max(CoreOptions.CapacityCacheSeconds, 1)
-                );
-                return _pod.GetCapacity();
-            });
+                // another caller may have filled the cache while this one waited
+                if (_cache.TryGetValue(CapacityCacheKey, out cached))
+                    return cached;
+
+                var capacity = await _pod.GetCapacity();
+
+                if (!capacity.Partial)
+                {
+                    _cache.Set(
+                        CapacityCacheKey,
+                        capacity,
+                        TimeSpan.FromSeconds(Math.Max(CoreOptions.CapacityCacheSeconds, 1)));
+                }
+
+                return capacity;
+            }
+            finally
+            {
+                CapacityLock.Release();
+            }
         }
 
         /// <summary>

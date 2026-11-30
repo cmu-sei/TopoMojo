@@ -15,6 +15,12 @@ namespace TopoMojo.Hypervisor
     {
         public string Provider { get; set; }
         public DateTimeOffset AsOf { get; set; }
+
+        /// <summary>
+        /// True when a client could not be read, so some hosts appear as unavailable
+        /// placeholders and the figures understate what is there. Not cached.
+        /// </summary>
+        public bool Partial { get; set; }
         public HypervisorCapacityNode[] Nodes { get; set; } = [];
 
         /// <summary>
@@ -37,7 +43,8 @@ namespace TopoMojo.Hypervisor
 
         /// <summary>
         /// The storage named by Pod:VmStore and Pod:DiskStore. Shared storage appears once;
-        /// local storage appears once per node that has it.
+        /// local storage appears once per node that has it. Empty on Proxmox, which deploys
+        /// linked clones onto the storage of the template vms rather than a configured store.
         /// </summary>
         public HypervisorCapacityStorage[] Storage { get; set; } = [];
 

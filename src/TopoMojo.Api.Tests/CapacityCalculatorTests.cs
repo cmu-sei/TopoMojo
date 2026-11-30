@@ -266,6 +266,24 @@ public class CapacityCalculatorTests
     }
 
     [Fact]
+    public void WithoutClusterTotals_KeepsTheFitAndDropsTheSizeOfTheHypervisor()
+    {
+        var fit = CapacityCalculator.Fit(Demand(1024), Capacity(null, Node("a", 10240, 0)), 11, 0, false);
+        fit.Nodes = [Node("a", 10240, 0)];
+
+        CapacityCalculator.WithoutClusterTotals(fit);
+
+        Assert.Equal(10, fit.Fits);
+        Assert.False(fit.Sufficient);
+        Assert.Equal("memory", fit.LimitedBy);
+        Assert.Null(fit.MemoryFreeMb);
+        Assert.Null(fit.MemoryTotalMb);
+        Assert.Null(fit.CpuCores);
+        Assert.Null(fit.CpuUsagePercent);
+        Assert.Empty(fit.Nodes);
+    }
+
+    [Fact]
     public void FitGroup_PacksLargestVmsFirst()
     {
         // two 8 GB hosts take two 4 + 2 + 2 GB gamespaces with nothing left over

@@ -311,18 +311,31 @@ namespace TopoMojo.Hypervisor.vSphere
                     catch (Exception ex)
                     {
                         _logger.LogWarning(ex, "Capacity read failed for {host}", host.Name);
-                        return null;
+                        return Unreachable(host.Name);
                     }
                 })
                 .ToArray();
 
-            var results = (await Task.WhenAll(reads)).Where(x => x is not null).ToArray();
+            var results = await Task.WhenAll(reads);
 
-            if (results.Length == 0)
+            if (results.Length == 0 || results.All(x => x.Partial))
                 throw new InvalidOperationException("No vSphere host returned capacity.");
 
             return Combine(results);
         }
+
+        /// <summary>
+        /// Stands in for a client that could not be read: one host that is listed but not
+        /// available, so it shows in the admin view and holds no free memory.
+        /// </summary>
+        internal static HypervisorCapacity Unreachable(string host) => new()
+        {
+            Provider = "vsphere",
+            AsOf = DateTimeOffset.UtcNow,
+            Partial = true,
+            Nodes = [new HypervisorCapacityNode { Id = host, Name = host, Group = host, Available = false }],
+            Groups = [new HypervisorCapacityGroup { Id = host, Name = host }]
+        };
 
         /// <summary>
         /// Merges the snapshots of every client. Each cluster or standalone host is its own
@@ -341,6 +354,7 @@ namespace TopoMojo.Hypervisor.vSphere
             {
                 Provider = "vsphere",
                 AsOf = results.Min(x => x.AsOf),
+                Partial = results.Any(x => x.Partial),
                 // a host range can reach the same cluster through more than one client, so
                 // hosts, clusters and datastores are counted once by id, never by name
                 Nodes = results

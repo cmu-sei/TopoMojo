@@ -172,10 +172,14 @@ namespace TopoMojo.Api.Models
         /// </summary>
         public string Placement { get; set; }
         public WorkspaceDemand PerInstance { get; set; }
-        public long MemoryFreeMb { get; set; }
-        public long MemoryTotalMb { get; set; }
-        public int CpuCores { get; set; }
-        public double CpuUsagePercent { get; set; }
+        /// <summary>
+        /// Cluster-wide memory and cpu figures. Admins only; null for everyone else, who get
+        /// the fit without the size of the hypervisor behind it.
+        /// </summary>
+        public long? MemoryFreeMb { get; set; }
+        public long? MemoryTotalMb { get; set; }
+        public int? CpuCores { get; set; }
+        public double? CpuUsagePercent { get; set; }
 
         /// <summary>
         /// Per-host figures. Admins only; empty for everyone else.

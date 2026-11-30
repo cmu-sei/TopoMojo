@@ -140,51 +140,6 @@ public sealed class CapacityMappingTests
         Assert.Null(Vim.PoolMemoryFreeMb([(Limit(-1, specified: false), Used(Gb))]));
     }
 
-    private static ClusterResource Store(string name, string node, bool shared, bool available = true) => new()
-    {
-        ResourceType = ClusterResourceType.Storage,
-        Storage = name,
-        Node = node,
-        Shared = shared,
-        IsAvailable = available,
-        DiskSize = (ulong)(200 * Gb),
-        DiskUsage = (ulong)(50 * Gb)
-    };
-
-    [Fact]
-    public void ProxmoxStorageKeepsOnlyTheConfiguredStores()
-    {
-        var storage = ProxmoxClient.MapCapacityStorage(
-            [Store("local-lvm", "pve1", false), Store("local", "pve1", false), Store("iso", "pve1", true)],
-            ["local-lvm/", "local-lvm/"]);
-
-        var store = Assert.Single(storage);
-        Assert.Equal("local-lvm", store.Name);
-        Assert.Equal("pve1", store.Node);
-        Assert.Equal(204800, store.TotalMb);
-        Assert.Equal(51200, store.UsedMb);
-    }
-
-    [Fact]
-    public void ProxmoxSharedStorageIsReportedOnceAndLocalOncePerNode()
-    {
-        var storage = ProxmoxClient.MapCapacityStorage(
-            [
-                Store("ceph", "pve1", true, available: false),
-                Store("ceph", "pve2", true),
-                Store("local-lvm", "pve1", false),
-                Store("local-lvm", "pve2", false)
-            ],
-            ["ceph", "local-lvm"]);
-
-        Assert.Equal(3, storage.Length);
-        var ceph = storage[0];
-        Assert.Null(ceph.Node);
-        Assert.True(ceph.Shared);
-        Assert.True(ceph.Available);
-        Assert.Equal(["pve1", "pve2"], storage.Skip(1).Select(x => x.Node));
-    }
-
     private static Vim.CapacityDatastore Ds(string moref, string name, string url, bool shared, params string[] hosts) => new(
         moref,
         new DatastoreSummary
@@ -237,6 +192,23 @@ public sealed class CapacityMappingTests
     {
         Assert.Equal("uuid", Vim.CapacityScope("uuid", "esx1"));
         Assert.Equal("esx1", Vim.CapacityScope(null, "esx1"));
+    }
+
+    [Fact]
+    public void VSphereUnreachableClientShowsAsAnUnavailableHost()
+    {
+        var capacity = TopoMojo.Hypervisor.vSphere.VSphereHypervisorService.Combine(
+            [Client("a", null), TopoMojo.Hypervisor.vSphere.VSphereHypervisorService.Unreachable("b")]);
+
+        Assert.True(capacity.Partial);
+        Assert.Equal(2, capacity.Nodes.Length);
+        Assert.False(capacity.Nodes.Single(x => x.Name == "b").Available);
+    }
+
+    [Fact]
+    public void VSphereCapacityIsNotPartialWhenEveryClientAnswers()
+    {
+        Assert.False(TopoMojo.Hypervisor.vSphere.VSphereHypervisorService.Combine([Client("a", null)]).Partial);
     }
 
     [Theory]

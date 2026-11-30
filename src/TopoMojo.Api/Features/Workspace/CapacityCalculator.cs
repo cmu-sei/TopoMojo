@@ -118,6 +118,21 @@ namespace TopoMojo.Api.Services
             };
         }
 
+        /// <summary>
+        /// Drops the cluster-wide totals, leaving the fit. For callers who may plan launches
+        /// but are not meant to see how big the hypervisor is.
+        /// </summary>
+        public static WorkspaceCapacity WithoutClusterTotals(WorkspaceCapacity capacity)
+        {
+            capacity.MemoryFreeMb = null;
+            capacity.MemoryTotalMb = null;
+            capacity.CpuCores = null;
+            capacity.CpuUsagePercent = null;
+            capacity.Nodes = [];
+
+            return capacity;
+        }
+
         private sealed record GroupFree(long[] Nodes, long? PoolMb)
         {
             public static GroupFree Of(HypervisorCapacityNode[] nodes, HypervisorCapacityGroup group, int headroomPercent)
