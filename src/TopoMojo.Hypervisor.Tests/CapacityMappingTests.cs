@@ -121,6 +121,25 @@ public sealed class CapacityMappingTests
         Assert.Null(Vim.PoolMemoryFreeMb(Limit(limit, specified), Used(Gb)));
     }
 
+    [Fact]
+    public void VSpherePoolChainUsesTheTightestLimitUpTheTree()
+    {
+        // the configured pool has no limit, its parent allows 3 GB more, the root allows 6 GB more
+        var free = Vim.PoolMemoryFreeMb([
+            (Limit(-1, specified: false), Used(Gb)),
+            (Limit(4096), Used(Gb)),
+            (Limit(8192), Used(2 * Gb))
+        ]);
+
+        Assert.Equal(3072, free);
+    }
+
+    [Fact]
+    public void VSpherePoolChainWithoutLimitsIsNull()
+    {
+        Assert.Null(Vim.PoolMemoryFreeMb([(Limit(-1, specified: false), Used(Gb))]));
+    }
+
     private static ClusterResource Store(string name, string node, bool shared, bool available = true) => new()
     {
         ResourceType = ClusterResourceType.Storage,

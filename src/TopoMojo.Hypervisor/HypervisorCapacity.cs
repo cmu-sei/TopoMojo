@@ -73,6 +73,12 @@ namespace TopoMojo.Hypervisor
         /// limit applies.
         /// </summary>
         public long? PoolMemoryFreeMb { get; set; }
+
+        /// <summary>
+        /// Memory the cluster can actually hand to vms, after the hypervisor's own overhead.
+        /// Runs below the hosts' raw memory. Null when the hypervisor doesn't report it.
+        /// </summary>
+        public long? EffectiveMemoryMb { get; set; }
     }
 
     public class HypervisorCapacityNode

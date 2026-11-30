@@ -56,16 +56,14 @@ namespace TopoMojo.Api.Services
             string placement = hostAffinity ? capacity.AffinityPlacement : capacity.Placement;
 
             // nodes with no group, or a group the snapshot doesn't list, form one group with no pool limit
-            var pools = capacity.Groups
+            var info = capacity.Groups
                 .Where(g => g.Id is not null)
                 .GroupBy(g => g.Id)
-                .ToDictionary(g => g.Key, g => g.First().PoolMemoryFreeMb);
+                .ToDictionary(g => g.Key, g => g.First());
 
             var groups = capacity.Nodes
                 .GroupBy(n => n.Group ?? "")
-                .Select(g => new GroupFree(
-                    g.Select(n => NodeFreeMb(n, headroomPercent)).ToArray(),
-                    pools.GetValueOrDefault(g.Key)))
+                .Select(g => GroupFree.Of(g.ToArray(), info.GetValueOrDefault(g.Key), headroomPercent))
                 .ToArray();
 
             long freeMb = groups.Sum(g => Math.Min(g.Nodes.Sum(), g.PoolMb ?? long.MaxValue));
@@ -107,7 +105,25 @@ namespace TopoMojo.Api.Services
             };
         }
 
-        private sealed record GroupFree(long[] Nodes, long? PoolMb);
+        private sealed record GroupFree(long[] Nodes, long? PoolMb)
+        {
+            public static GroupFree Of(HypervisorCapacityNode[] nodes, HypervisorCapacityGroup group, int headroomPercent)
+            {
+                var free = nodes.Select(n => NodeFreeMb(n, headroomPercent)).ToArray();
+                long? limit = group?.PoolMemoryFreeMb;
+
+                // the cluster hands out less than the hosts' raw memory, so the pool limit
+                // can't be looser than what effective memory leaves after current use
+                if (group?.EffectiveMemoryMb is long effective)
+                {
+                    long usedMb = nodes.Where(n => n.Available).Sum(n => n.MemoryUsedMb);
+                    long left = Math.Max(0, effective * (100 - headroomPercent) / 100 - usedMb);
+                    limit = limit.HasValue ? Math.Min(limit.Value, left) : left;
+                }
+
+                return new GroupFree(free, limit);
+            }
+        }
 
         /// <summary>
         /// How many gamespaces one group takes. With node placement each gamespace has to fit

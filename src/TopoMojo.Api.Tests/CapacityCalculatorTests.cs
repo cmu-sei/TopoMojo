@@ -209,6 +209,19 @@ public class CapacityCalculatorTests
     }
 
     [Fact]
+    public void Fit_EffectiveMemoryCapsWhatTheHostsReport()
+    {
+        // hosts report 10 GB free, but the cluster only hands out 8 GB in total and 2 GB is used
+        var capacity = Capacity(null, Node("a", 10240, 2048));
+        capacity.Groups[0].EffectiveMemoryMb = 8192;
+
+        var fit = CapacityCalculator.Fit(Demand(1024), capacity, 1, 0, false);
+
+        Assert.Equal(6, fit.Fits);
+        Assert.Equal("pool", fit.LimitedBy);
+    }
+
+    [Fact]
     public void FitGroup_PacksLargestVmsFirst()
     {
         // two 8 GB hosts take two 4 + 2 + 2 GB gamespaces with nothing left over

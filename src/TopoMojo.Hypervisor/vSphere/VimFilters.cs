@@ -154,7 +154,7 @@ namespace TopoMojo.Hypervisor.vSphere
                         new PropertySpec
                         {
                             type = "ComputeResource",
-                            pathSet = ["name"]
+                            pathSet = ["name", "summary"]
                         }
                     ],
                     objectSet = [
@@ -220,7 +220,7 @@ namespace TopoMojo.Hypervisor.vSphere
                         new PropertySpec
                         {
                             type = "ResourcePool",
-                            pathSet = ["runtime", "config"]
+                            pathSet = PoolProperties
                         }
                     ],
                     objectSet = [
@@ -229,6 +229,22 @@ namespace TopoMojo.Hypervisor.vSphere
                             obj = pool //_pool
                         }
                     ]
+                }
+            ];
+        }
+
+        public static readonly string[] PoolProperties = ["name", "parent", "runtime", "config"];
+
+        /// <summary>
+        /// One resource pool, to walk up from the configured pool to the cluster's root pool.
+        /// </summary>
+        public static PropertyFilterSpec[] PoolFilter(ManagedObjectReference pool)
+        {
+            return [
+                new()
+                {
+                    propSet = [new PropertySpec { type = "ResourcePool", pathSet = PoolProperties }],
+                    objectSet = [new ObjectSpec { obj = pool }]
                 }
             ];
         }

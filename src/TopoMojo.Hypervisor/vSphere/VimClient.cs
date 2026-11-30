@@ -1153,11 +1153,27 @@ namespace TopoMojo.Hypervisor.vSphere
 
             var pool = response.returnval.FindType("ResourcePool").FirstOrDefault();
 
-            long? poolFreeMb = pool is null
-                ? null
-                : PoolMemoryFreeMb(
-                    (ResourceConfigSpec)pool.GetProperty("config"),
-                    (ResourcePoolRuntimeInfo)pool.GetProperty("runtime"));
+            // a limit on the configured pool or on any pool above it, up to the cluster's
+            // root pool, caps what TopoMojo can use
+            var chain = new List<(ResourceConfigSpec Config, ResourcePoolRuntimeInfo Runtime)>();
+            var current = pool;
+
+            for (int depth = 0; current is not null && depth < 16; depth++)
+            {
+                chain.Add((
+                    (ResourceConfigSpec)current.GetProperty("config"),
+                    (ResourcePoolRuntimeInfo)current.GetProperty("runtime")));
+
+                current = current.GetProperty("parent") is ManagedObjectReference parent
+                    && parent.type == "ResourcePool"
+                        ? (await _vim.RetrievePropertiesAsync(_props, FilterFactory.PoolFilter(parent)))
+                            .returnval.FirstOrDefault()
+                        : null;
+            }
+
+            long? poolFreeMb = PoolMemoryFreeMb(chain);
+
+            var summary = cluster?.GetProperty("summary") as ComputeResourceSummary;
 
             foreach (var node in nodes)
                 node.Group = groupId;
@@ -1170,7 +1186,16 @@ namespace TopoMojo.Hypervisor.vSphere
                 Provider = "vsphere",
                 AsOf = DateTimeOffset.UtcNow,
                 Nodes = nodes,
-                Groups = [new HypervisorCapacityGroup { Id = groupId, Name = groupName, PoolMemoryFreeMb = poolFreeMb }],
+                Groups =
+                [
+                    new HypervisorCapacityGroup
+                    {
+                        Id = groupId,
+                        Name = groupName,
+                        PoolMemoryFreeMb = poolFreeMb,
+                        EffectiveMemoryMb = summary is { effectiveMemory: > 0 } ? summary.effectiveMemory : null
+                    }
+                ],
                 Placement = CapacityPlacement.Spread,
                 AffinityPlacement = CapacityPlacement.Node,
                 Storage = storage,
@@ -1243,6 +1268,25 @@ namespace TopoMojo.Hypervisor.vSphere
                 .OrderBy(x => x.Name)
                 .ThenBy(x => x.Node)
                 .ToArray();
+        }
+
+        /// <summary>
+        /// The tightest memory left under any limit in a chain of pools, from the configured
+        /// pool up to the root. Null when no pool in the chain has a limit.
+        /// </summary>
+        internal static long? PoolMemoryFreeMb(IEnumerable<(ResourceConfigSpec Config, ResourcePoolRuntimeInfo Runtime)> chain)
+        {
+            long? tightest = null;
+
+            foreach (var (config, runtime) in chain)
+            {
+                long? free = PoolMemoryFreeMb(config, runtime);
+
+                if (free.HasValue && (!tightest.HasValue || free.Value < tightest.Value))
+                    tightest = free;
+            }
+
+            return tightest;
         }
 
         /// <summary>
