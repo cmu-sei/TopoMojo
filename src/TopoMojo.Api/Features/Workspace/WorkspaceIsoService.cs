@@ -104,10 +104,9 @@ namespace TopoMojo.Api.Services
             return true;
         }
 
-        // Workspace ids are GUIDs, optionally led by a tenant prefix that need not be hex (letters,
-        // digits and underscores all occur), so this
-        // checks the shape (a single plain segment, not the all-zero public bin) rather than
-        // parsing a Guid.
+        // Workspace ids are GUIDs, optionally led by a tenant prefix that need not be hex
+        // (letters, digits and underscores all occur), so this checks the shape (a single plain
+        // segment, not the all-zero public bin) rather than parsing a Guid.
         private static bool IsScope(string id)
             => !string.IsNullOrEmpty(id)
             && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')

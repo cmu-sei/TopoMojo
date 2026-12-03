@@ -165,14 +165,19 @@ public sealed class WorkspaceIsoCleanupTests
     }
 
     [Fact]
-    public async Task SweepDoesNothingWhenThereAreNoWorkspacesAtAll()
+    public async Task SweepDeletesNothingWhenThereAreNoWorkspacesAtAll()
     {
         using var fixture = new DocRootFixture();
-        var (pod, state) = IsoHypervisor.Create($"{NewId()}/a.iso");
+        string orphan = NewId();
+        var (pod, state) = IsoHypervisor.Create($"{orphan}/a.iso");
+        var janitor = Janitor(fixture, IsoService(pod));
 
-        var reports = await Janitor(fixture, IsoService(pod)).CleanupOrphanedIsos(Live);
+        Assert.Empty(await janitor.CleanupOrphanedIsos(Live));
+        Assert.Empty(state.Deleted);
 
-        Assert.Empty(reports);
+        // A dry run still shows what is there.
+        var dry = await janitor.CleanupOrphanedIsos(new JanitorOptions { DryRun = true });
+        Assert.Equal(orphan, Assert.Single(dry).Id);
         Assert.Empty(state.Deleted);
     }
 

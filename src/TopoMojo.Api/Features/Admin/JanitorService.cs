@@ -318,8 +318,9 @@ namespace TopoMojo.Api.Services
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             // With no workspaces at all, every ISO folder looks orphaned. That is what a restored
-            // or not-yet-migrated database looks like too, so treat it as nothing to go on.
-            if (ids.Count == 0)
+            // or not-yet-migrated database looks like too, so a live run does nothing then. A dry
+            // run still reports, so an admin can see what is there.
+            if (ids.Count == 0 && !options.DryRun)
             {
                 _logger.LogWarning("Skipping orphaned ISO sweep: no workspaces found");
                 return [];
