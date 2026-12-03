@@ -138,6 +138,7 @@ public sealed class WorkspaceIsoCleanupTests
     public async Task SweepDryRunReportsWithoutDeleting()
     {
         using var fixture = new DocRootFixture();
+        await fixture.AddWorkspace();
         string orphan = NewId();
         var (pod, state) = IsoHypervisor.Create($"{orphan}/a.iso");
 
@@ -151,6 +152,7 @@ public sealed class WorkspaceIsoCleanupTests
     public async Task SweepLeavesIsosOfOtherTenantsAndNonWorkspaceFolders()
     {
         using var fixture = new DocRootFixture();
+        await fixture.AddWorkspace("tm" + NewId()[2..]);
         string mine = "tm" + NewId()[2..];
         string theirs = "ab" + NewId()[2..];
         var (pod, state) = IsoHypervisor.Create(
@@ -160,5 +162,63 @@ public sealed class WorkspaceIsoCleanupTests
 
         Assert.Equal(mine, Assert.Single(reports).Id);
         Assert.Equal([$"iso/{mine}/a.iso"], state.Deleted);
+    }
+
+    [Fact]
+    public async Task SweepDoesNothingWhenThereAreNoWorkspacesAtAll()
+    {
+        using var fixture = new DocRootFixture();
+        var (pod, state) = IsoHypervisor.Create($"{NewId()}/a.iso");
+
+        var reports = await Janitor(fixture, IsoService(pod)).CleanupOrphanedIsos(Live);
+
+        Assert.Empty(reports);
+        Assert.Empty(state.Deleted);
+    }
+
+    [Fact]
+    public async Task SweepSurvivesTheIsoStoreFailingToList()
+    {
+        using var fixture = new DocRootFixture();
+        await fixture.AddWorkspace();
+        var (pod, state) = IsoHypervisor.Create($"{NewId()}/a.iso");
+        state.FailList = true;
+
+        Assert.Empty(await Janitor(fixture, IsoService(pod)).CleanupOrphanedIsos(Live));
+        Assert.Empty(state.Deleted);
+    }
+
+    [Fact]
+    public async Task SweepRemovesLocalIsoFilesOfAWorkspaceThatNoLongerExists()
+    {
+        using var fixture = new DocRootFixture();
+        string live = await fixture.AddWorkspace();
+        string orphan = NewId();
+        string isoRoot = Path.Combine(Path.GetDirectoryName(fixture.Root), "isos");
+        foreach (string id in new[] { live, orphan })
+        {
+            Directory.CreateDirectory(Path.Combine(isoRoot, id));
+            File.WriteAllText(Path.Combine(isoRoot, id, "a.iso"), "iso");
+        }
+        var (pod, _) = IsoHypervisor.Create($"{live}/a.iso", $"{orphan}/a.iso");
+
+        var reports = await Janitor(fixture, IsoService(pod, new FileUploadOptions { IsoRoot = isoRoot }))
+            .CleanupOrphanedIsos(Live);
+
+        Assert.Equal(orphan, Assert.Single(reports).Id);
+        Assert.False(File.Exists(Path.Combine(isoRoot, orphan, "a.iso")));
+        Assert.True(File.Exists(Path.Combine(isoRoot, live, "a.iso")));
+    }
+
+    [Fact]
+    public async Task DeletingAWorkspaceWithAnUnderscoreInItsTenantPrefixRemovesItsIsos()
+    {
+        using var fixture = new DocRootFixture();
+        string id = await fixture.AddWorkspace("tm_" + NewId()[3..]);
+        var (pod, state) = IsoHypervisor.Create($"{id}/a.iso");
+
+        await Workspaces(fixture, IsoService(pod)).Delete(id);
+
+        Assert.Equal([$"iso/{id}/a.iso"], state.Deleted);
     }
 }

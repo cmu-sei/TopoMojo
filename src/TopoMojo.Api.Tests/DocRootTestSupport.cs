@@ -109,6 +109,7 @@ public class IsoHypervisor : NullHypervisor
     public List<string> Isos { get; } = [];
     public List<string> Deleted { get; } = [];
     public string FailOn { get; set; }
+    public bool FailList { get; set; }
 
     public static (IHypervisorService Service, IsoHypervisor State) Create(params string[] isos)
     {
@@ -123,6 +124,8 @@ public class IsoHypervisor : NullHypervisor
         switch (targetMethod.Name)
         {
             case nameof(IHypervisorService.GetAllIsoOptions):
+                if (FailList)
+                    return Task.FromException<VmOptions>(new InvalidOperationException("boom"));
                 return Task.FromResult(new VmOptions { Iso = [.. Isos] });
 
             case nameof(IHypervisorService.GetVmIsoOptions):

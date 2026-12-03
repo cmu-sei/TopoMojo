@@ -317,6 +317,14 @@ namespace TopoMojo.Api.Services
             var ids = (await _workspaceStore.List().Select(w => w.Id).ToArrayAsync())
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+            // With no workspaces at all, every ISO folder looks orphaned. That is what a restored
+            // or not-yet-migrated database looks like too, so treat it as nothing to go on.
+            if (ids.Count == 0)
+            {
+                _logger.LogWarning("Skipping orphaned ISO sweep: no workspaces found");
+                return [];
+            }
+
             var reports = new List<JanitorReport>();
 
             foreach (var (scope, files) in candidates.Where(x => !ids.Contains(x.Key)))
