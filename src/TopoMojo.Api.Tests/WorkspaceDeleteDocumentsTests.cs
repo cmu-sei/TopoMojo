@@ -17,7 +17,9 @@ public sealed class WorkspaceDeleteDocumentsTests
         NullHypervisor.Create(),
         NullLogger<WorkspaceService>.Instance,
         DocRootFixture.Mapper,
-        new CoreOptions { DocPath = fixture.Root }
+        new CoreOptions { DocPath = fixture.Root },
+        new WorkspaceIsoService(
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions())
     );
 
     [Fact]

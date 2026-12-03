@@ -21,7 +21,9 @@ public sealed class JanitorOrphanedDocumentTests
         NullHypervisor.Create(),
         fixture.Store,
         null,
-        new FileUploadOptions { DocRoot = fixture.Root }
+        new FileUploadOptions { DocRoot = fixture.Root },
+        new WorkspaceIsoService(
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions())
     );
 
     private static readonly JanitorOptions Live = new() { DryRun = false };

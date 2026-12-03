@@ -18,12 +18,14 @@ namespace TopoMojo.Api.Services
         IHypervisorService podService,
         ILogger<WorkspaceService> logger,
         IMapper mapper,
-        CoreOptions options
+        CoreOptions options,
+        WorkspaceIsoService isoService
         ) : BaseService(logger, mapper, options)
     {
         private readonly IWorkspaceStore _store = workspaceStore;
         private readonly IGamespaceStore _gamespaceStore = gamespaceStore;
         private readonly IHypervisorService _pod = podService;
+        private readonly WorkspaceIsoService _isoService = isoService;
 
         /// <summary>
         /// List workspace summaries.
@@ -297,7 +299,7 @@ namespace TopoMojo.Api.Services
             });
 
             // The row is already gone, so a failure here shouldn't fail the request;
-            // the Janitor's orphaned-document sweep reclaims anything left behind.
+            // the Janitor's orphaned-document and orphaned-ISO sweeps reclaim anything left behind.
             try
             {
                 WorkspaceDocuments.Remove(CoreOptions.DocPath, entity.Id);
@@ -305,6 +307,15 @@ namespace TopoMojo.Api.Services
             catch (Exception ex)
             {
                 Logger.LogWarning(ex, "Failed to remove document files of deleted workspace {id}", entity.Id);
+            }
+
+            try
+            {
+                await _isoService.DeleteAll(entity.Id);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning(ex, "Failed to remove ISOs of deleted workspace {id}", entity.Id);
             }
 
             return Mapper.Map<Workspace>(entity);

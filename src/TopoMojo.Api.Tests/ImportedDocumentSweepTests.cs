@@ -62,7 +62,9 @@ public sealed class ImportedDocumentSweepTests
         NullHypervisor.Create(),
         fixture.Store,
         null,
-        new FileUploadOptions { DocRoot = fixture.Root }
+        new FileUploadOptions { DocRoot = fixture.Root },
+        new WorkspaceIsoService(
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions())
     );
 
     [Theory]
