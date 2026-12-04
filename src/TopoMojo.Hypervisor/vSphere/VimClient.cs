@@ -1104,6 +1104,207 @@ namespace TopoMojo.Hypervisor.vSphere
             _sic = null;
         }
 
+        public async Task<HypervisorCapacity> GetCapacity()
+        {
+            await Connect();
+
+            RetrievePropertiesResponse response = await _vim.RetrievePropertiesAsync(
+                _props,
+                FilterFactory.CapacityFilter(_res, _pool));
+
+            // morefs are only unique within one vCenter or host, so ids carry its instance
+            string scope = CapacityScope(_sic?.about?.instanceUuid, _config.Host);
+
+            var hosts = response.returnval.FindType("HostSystem");
+
+            var hostNames = hosts.ToDictionary(
+                o => o.obj.Value,
+                o => (string)o.GetProperty("name"));
+
+            var nodes = hosts
+                .Select(o => MapCapacityNode(
+                    (string)o.GetProperty("name"),
+                    (HostListSummary)o.GetProperty("summary")))
+                .ToArray();
+
+            for (int i = 0; i < nodes.Length; i++)
+                nodes[i].Id = $"{scope}/{hosts[i].obj.Value}";
+
+            var stores = new[] { _config.VmStore, _config.DiskStore }
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => new DatastorePath(x.Replace("{host}", _hostPrefix)).Datastore);
+
+            var storage = MapCapacityStorage(
+                scope,
+                response.returnval
+                    .FindType("Datastore")
+                    .Select(o => new CapacityDatastore(
+                        o.obj.Value,
+                        (DatastoreSummary)o.GetProperty("summary"),
+                        ((DatastoreHostMount[])o.GetProperty("host") ?? [])
+                            .Select(m => hostNames.GetValueOrDefault(m.key?.Value))
+                            .Where(x => x is not null)
+                            .ToArray())),
+                stores);
+
+            var cluster = response.returnval.FindType("ComputeResource").FirstOrDefault();
+            string groupId = $"{scope}/{_res.Value}";
+            string groupName = (string)cluster?.GetProperty("name") ?? _config.Host;
+
+            var pool = response.returnval.FindType("ResourcePool").FirstOrDefault();
+
+            // a limit on the configured pool or on any pool above it, up to the cluster's
+            // root pool, caps what TopoMojo can use
+            var chain = new List<(ResourceConfigSpec Config, ResourcePoolRuntimeInfo Runtime)>();
+            var current = pool;
+
+            for (int depth = 0; current is not null && depth < 16; depth++)
+            {
+                chain.Add((
+                    (ResourceConfigSpec)current.GetProperty("config"),
+                    (ResourcePoolRuntimeInfo)current.GetProperty("runtime")));
+
+                current = current.GetProperty("parent") is ManagedObjectReference parent
+                    && parent.type == "ResourcePool"
+                        ? (await _vim.RetrievePropertiesAsync(_props, FilterFactory.PoolFilter(parent)))
+                            .returnval.FirstOrDefault()
+                        : null;
+            }
+
+            long? poolFreeMb = PoolMemoryFreeMb(chain);
+
+            var summary = cluster?.GetProperty("summary") as ComputeResourceSummary;
+
+            foreach (var node in nodes)
+                node.Group = groupId;
+
+            // Deploy sends a whole gamespace to one client (FindHostByAffinity), and DRS
+            // places each vm within that client's cluster. A host affinity rule is mandatory,
+            // so with affinity every vm lands on the same ESXi host.
+            return new HypervisorCapacity
+            {
+                Provider = "vsphere",
+                AsOf = DateTimeOffset.UtcNow,
+                Nodes = nodes,
+                Groups =
+                [
+                    new HypervisorCapacityGroup
+                    {
+                        Id = groupId,
+                        Name = groupName,
+                        PoolMemoryFreeMb = poolFreeMb,
+                        EffectiveMemoryMb = summary is { effectiveMemory: > 0 } ? summary.effectiveMemory : null
+                    }
+                ],
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = CapacityPlacement.Node,
+                Storage = storage,
+                PoolMemoryFreeMb = poolFreeMb
+            };
+        }
+
+        internal static HypervisorCapacityNode MapCapacityNode(string name, HostListSummary summary)
+        {
+            const long mb = 1024 * 1024;
+
+            long memoryTotalMb = (summary?.hardware?.memorySize ?? 0) / mb;
+            int cores = summary?.hardware?.numCpuCores ?? 0;
+            long cpuTotalMhz = (long)cores * (summary?.hardware?.cpuMhz ?? 0);
+            int cpuUsedMhz = summary?.quickStats?.overallCpuUsage ?? 0;
+
+            return new HypervisorCapacityNode
+            {
+                Name = name,
+                Available = summary?.runtime is not null
+                    && summary.runtime.connectionState == HostSystemConnectionState.connected
+                    && !summary.runtime.inMaintenanceMode,
+                MemoryTotalMb = memoryTotalMb,
+                MemoryUsedMb = summary?.quickStats?.overallMemoryUsage ?? 0,
+                CpuCores = cores,
+                CpuUsagePercent = cpuTotalMhz > 0
+                    ? Math.Round(cpuUsedMhz * 100.0 / cpuTotalMhz, 1)
+                    : 0
+            };
+        }
+
+        internal static string CapacityScope(string instanceUuid, string host)
+            => string.IsNullOrWhiteSpace(instanceUuid) ? host : instanceUuid;
+
+        internal sealed record CapacityDatastore(string Moref, DatastoreSummary Summary, string[] Hosts);
+
+        /// <summary>
+        /// Picks the configured datastores. A datastore is keyed by its url, which names the
+        /// volume, so standalone hosts that each have a local "datastore1" stay apart while a
+        /// shared volume reached through two clients counts once.
+        /// </summary>
+        internal static HypervisorCapacityStorage[] MapCapacityStorage(
+            string scope,
+            IEnumerable<CapacityDatastore> datastores,
+            IEnumerable<string> stores)
+        {
+            const long mb = 1024 * 1024;
+
+            var names = stores.ToHashSet(StringComparer.Ordinal);
+
+            return datastores
+                .Where(x => x?.Summary is not null && names.Contains(x.Summary.name))
+                .Select(x =>
+                {
+                    bool shared = x.Summary.multipleHostAccessSpecified && x.Summary.multipleHostAccess;
+
+                    return new HypervisorCapacityStorage
+                    {
+                        Id = string.IsNullOrWhiteSpace(x.Summary.url) ? $"{scope}/{x.Moref}" : x.Summary.url,
+                        Name = x.Summary.name,
+                        Node = shared ? null : x.Hosts.FirstOrDefault(),
+                        Shared = shared,
+                        Available = x.Summary.accessible,
+                        TotalMb = x.Summary.capacity / mb,
+                        UsedMb = (x.Summary.capacity - x.Summary.freeSpace) / mb
+                    };
+                })
+                .GroupBy(x => x.Id)
+                .Select(g => g.First())
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Node)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// The tightest memory left under any limit in a chain of pools, from the configured
+        /// pool up to the root. Null when no pool in the chain has a limit.
+        /// </summary>
+        internal static long? PoolMemoryFreeMb(IEnumerable<(ResourceConfigSpec Config, ResourcePoolRuntimeInfo Runtime)> chain)
+        {
+            long? tightest = null;
+
+            foreach (var (config, runtime) in chain)
+            {
+                long? free = PoolMemoryFreeMb(config, runtime);
+
+                if (free.HasValue && (!tightest.HasValue || free.Value < tightest.Value))
+                    tightest = free;
+            }
+
+            return tightest;
+        }
+
+        /// <summary>
+        /// Memory left under the pool's limit, or null when the pool is unlimited and the
+        /// hosts alone decide.
+        /// </summary>
+        internal static long? PoolMemoryFreeMb(ResourceConfigSpec config, ResourcePoolRuntimeInfo runtime)
+        {
+            var allocation = config?.memoryAllocation;
+
+            if (allocation is null || !allocation.limitSpecified || allocation.limit < 0)
+                return null;
+
+            long usedMb = (runtime?.memory?.overallUsage ?? 0) / (1024 * 1024);
+
+            return Math.Max(0, allocation.limit - usedMb);
+        }
+
         private async Task<ObjectContent[]> LoadReferenceTree(VimPortTypeClient client)
         {
             var plan = new TraversalSpec
