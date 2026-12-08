@@ -291,6 +291,27 @@ public sealed class AppHubChannelTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ListenIsBackedOutWhenItsSecondCheckThrows()
+    {
+        var carol = await Join("carol", Ws1);
+        var bob = await Connect("bob");
+
+        // bob is removed and evicted after the first check, then the second check fails outright
+        OnceAfterCanInteract("bob", Ws1, async () =>
+        {
+            await RemoveWorker("bob", Ws1);
+            await Evict("bob", Ws1);
+            OnceAfterCanInteract("bob", Ws1, () => Task.FromException(new InvalidOperationException("database unavailable")));
+        });
+        await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Listen", Ws1, Ct));
+
+        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
+        await Flush(bob);
+        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol");
+        Assert.DoesNotContain(_app.Services.GetRequiredService<HubCache>().Connections.Values, c => c.ProfileId == "bob");
+    }
+
+    [Fact]
     public async Task EvictLeavesAConnectionThatMovedToAnotherChannel()
     {
         var carol = await Join("carol", Ws2);

@@ -102,15 +102,25 @@ namespace TopoMojo.Api.Hubs
             // Record the connection before joining the group, then check access again.
             // Access removed while this ran is either seen by the second check, or was
             // removed after the record was visible to HubChannels.Evict, which evicts it.
-            _cache.Connections[Context.ConnectionId] = entry;
-            await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
-
-            if (!await CanJoin(channelId))
+            // If either step fails or throws, the connection is taken back out.
+            bool allowed = false;
+            try
             {
-                _cache.Connections.TryRemove(KeyValuePair.Create(Context.ConnectionId, entry));
-                await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
-                throw new ActionForbidden();
+                _cache.Connections[Context.ConnectionId] = entry;
+                await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
+                allowed = await CanJoin(channelId);
             }
+            finally
+            {
+                if (!allowed)
+                {
+                    _cache.Connections.TryRemove(KeyValuePair.Create(Context.ConnectionId, entry));
+                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
+                }
+            }
+
+            if (!allowed)
+                throw new ActionForbidden();
 
             await Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.ARRIVED"));
         }
