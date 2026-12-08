@@ -120,19 +120,15 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
 
     public Task<Vm> Stop(string id) => Record(nameof(Stop), () => Task.FromResult(SetState(id, VmPowerState.Off)), id);
 
-    public Task<Vm> Save(string id) => Record(nameof(Save), () => Task.FromResult(Copy(Lookup(id))), id);
+    public Task<Vm> Save(string id) => Record(nameof(Save), () => Task.FromResult(Copy(Require(id))), id);
 
-    public Task<Vm> Revert(string id) => Record(nameof(Revert), () => Task.FromResult(Copy(Lookup(id))), id);
+    public Task<Vm> Revert(string id) => Record(nameof(Revert), () => Task.FromResult(Copy(Require(id))), id);
 
     public Task<Vm> Delete(string id) => Record(nameof(Delete), () =>
     {
-        var vm = Lookup(id);
-
-        if (vm is not null)
-        {
-            _vms.TryRemove(vm.Id, out _);
-            vm.Status = "deleted";
-        }
+        var vm = Require(id);
+        _vms.TryRemove(vm.Id, out _);
+        vm.Status = "deleted";
 
         return Task.FromResult(Copy(vm));
     }, id);
@@ -166,11 +162,11 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         VmOperationType.Start or VmOperationType.Reset => Task.FromResult(SetState(op.Id, VmPowerState.Running)),
         VmOperationType.Stop => Task.FromResult(SetState(op.Id, VmPowerState.Off)),
         VmOperationType.Delete => Delete(op.Id),
-        _ => Task.FromResult(Copy(Lookup(op.Id)))
+        _ => Task.FromResult(Copy(Require(op.Id)))
     }, op);
 
     public Task<Vm> ChangeConfiguration(string id, VmKeyValue change, bool privileged = false) =>
-        Record(nameof(ChangeConfiguration), () => Task.FromResult(Copy(Lookup(id))), id, change, privileged);
+        Record(nameof(ChangeConfiguration), () => Task.FromResult(Copy(Require(id))), id, change, privileged);
 
     public Task<Vm> Deploy(VmTemplate template, bool privileged = false) =>
         Record(nameof(Deploy), () => Task.FromResult(Copy(DeployOne(template))), template, privileged);
@@ -228,7 +224,7 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     }, id);
 
     public Task<Vm> Answer(string id, VmAnswer answer) =>
-        Record(nameof(Answer), () => Task.FromResult(Copy(Lookup(id))), id, answer);
+        Record(nameof(Answer), () => Task.FromResult(Copy(Require(id))), id, answer);
 
     public Task<VmOptions> GetVmIsoOptions(string key) => Record(nameof(GetVmIsoOptions), () =>
         Task.FromResult(new VmOptions { Iso = _isos.TryGetValue(key ?? "", out var isos) ? isos : [], Net = [] }), key);
@@ -340,15 +336,20 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     private Vm Lookup(string id) =>
         id is null ? null : _vms.TryGetValue(id, out var vm) ? vm : _vms.Values.FirstOrDefault(v => v.Name == id);
 
+    /// <summary>
+    /// A VM an operation acts on. The real services' <c>GetVmContext</c> throws
+    /// <c>InvalidOperationException("ResourceNotFound")</c> for an id or name they do not hold; only
+    /// <c>Load</c> answers null.
+    /// </summary>
+    private Vm Require(string id) => Lookup(id) ?? throw new InvalidOperationException("ResourceNotFound");
+
     private IEnumerable<Vm> Matching(string target) =>
         [.. _vms.Values.Where(v => v.Name.Contains(target ?? "\0", StringComparison.Ordinal))];
 
     private Vm SetState(string id, VmPowerState state)
     {
-        var vm = Lookup(id);
-
-        if (vm is not null)
-            vm.State = state;
+        var vm = Require(id);
+        vm.State = state;
 
         return Copy(vm);
     }

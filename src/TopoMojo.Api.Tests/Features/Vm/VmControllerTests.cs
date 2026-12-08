@@ -399,8 +399,9 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
         var (victimGamespace, victim) = await SeedGamespaceVm();
         string retagged = $"{victim.Name.Split('#')[0]}#{own.Id}";
 
-        await Client(player).PutAsync("api/vm", Body(new VmOperation { Id = retagged, Type = VmOperationType.Stop }), Ct);
+        var response = await Client(player).PutAsync("api/vm", Body(new VmOperation { Id = retagged, Type = VmOperationType.Stop }), Ct);
 
+        await AssertError(HttpStatusCode.BadRequest, "InvalidOperation", response);
         Assert.Equal(VmPowerState.Running, Assert.Single(Hypervisor.VmsTagged(victimGamespace.Id)).State);
         Assert.Empty(Hypervisor.CallsMentioning(victim.Id));
     }
