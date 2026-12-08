@@ -11,7 +11,7 @@ using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// Starting, stopping, completing, extending and deleting a gamespace: what each stores and what each asks

@@ -11,7 +11,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// Joining a gamespace: invitation codes, joining with one as a signed-in user or anonymously, and the

@@ -14,7 +14,7 @@ using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// <c>POST api/gamespace</c>: what a registration stores (the manager, the players, the challenge copied from

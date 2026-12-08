@@ -9,7 +9,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// Who may call each <c>GamespaceController</c> action: the least-privileged caller the gate admits, and

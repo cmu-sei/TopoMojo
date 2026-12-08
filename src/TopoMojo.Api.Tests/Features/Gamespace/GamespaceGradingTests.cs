@@ -10,7 +10,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// Grading, regrading, the audit trail and the progress view: what a submission stores in the gamespace's

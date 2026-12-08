@@ -9,7 +9,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Dispatch;
+namespace TopoMojo.Api.Tests.Features.Dispatches;
 
 /// <summary>
 /// Who may send, read, answer, delete and list a gamespace's dispatches. Each gate admits the gamespace's

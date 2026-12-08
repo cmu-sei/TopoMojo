@@ -12,7 +12,7 @@ using TopoMojo.Api.Tests.Support;
 using Xunit;
 using GamespaceModel = TopoMojo.Api.Models.Gamespace;
 
-namespace TopoMojo.Api.Tests.Features.Gamespace;
+namespace TopoMojo.Api.Tests.Features.Gamespaces;
 
 /// <summary>
 /// The gamespace list (<c>api/gamespaces</c>), the workspace preview, and gamespace favorites: who sees

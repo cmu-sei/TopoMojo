@@ -12,7 +12,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Dispatch;
+namespace TopoMojo.Api.Tests.Features.Dispatches;
 
 /// <summary>
 /// Dispatches: commands a gamespace's manager sends to the agent in its VMs, and the answers the agent
