@@ -20,7 +20,7 @@ public sealed record TestActor(string Id, string Name, UserRole Role, string Sco
 /// (role, scope, limits, IdP role, service account id) and the memberships (workspace workers, gamespace
 /// players). A test never writes a membership row by hand.
 /// </summary>
-public sealed class TestActorBuilder(TopoMojoDbContext db)
+public sealed partial class TestActorBuilder(TopoMojoDbContext db)
 {
     private readonly List<object> _rows = [];
     private string _id = Guid.NewGuid().ToString();

@@ -19,7 +19,7 @@ namespace TopoMojo.Api.Tests.Support;
 /// Object mothers: entities with valid defaults and a fresh id each, never ids shared across tests,
 /// because the claims cache and the distributed cache live for the whole host.
 /// </summary>
-public static class TestData
+public static partial class TestData
 {
     /// <summary>The options <c>BaseService.JsonOptions</c> reads and writes challenge specs with.</summary>
     public static readonly JsonSerializerOptions ChallengeJson = new()

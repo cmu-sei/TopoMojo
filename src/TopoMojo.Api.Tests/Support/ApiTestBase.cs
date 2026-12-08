@@ -28,7 +28,7 @@ namespace TopoMojo.Api.Tests.Support;
 /// acting comes from a change tracker that never saw the write. Re-read through <c>NewContext()</c> or
 /// <c>ReadBack</c>.
 /// </remarks>
-public abstract class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFactory factory)
+public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFactory factory)
     : ApiTestBase<TopoMojoDbContextPostgreSQL>(fixture, factory)
 {
     /// <summary>How TopoMojo writes JSON: camel case, enums as camel-case strings.</summary>
