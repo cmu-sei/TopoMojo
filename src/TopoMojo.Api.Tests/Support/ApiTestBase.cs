@@ -13,6 +13,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 using TopoMojo.Api.Data;
 using Xunit;
 
@@ -109,6 +110,71 @@ public abstract class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFactory fa
         Assert.True(problem.Errors.TryGetValue(key, out var messages), $"No error for '{key}': {string.Join(", ", problem.Errors.Keys)}");
         Assert.Contains(message, messages);
     }
+
+    /// <summary>
+    /// A digest of every row in this test's database, table by table. Two equal digests mean nothing was
+    /// written in between.
+    /// </summary>
+    protected async Task<string> DatabaseDigest()
+    {
+        await using var db = NewContext();
+        var tables = db.Model.GetEntityTypes()
+            .Select(e => e.GetTableName())
+            .Where(t => t is not null)
+            .Distinct()
+            .OrderBy(t => t, StringComparer.Ordinal)
+            .ToArray();
+
+        var connection = db.Database.GetDbConnection();
+        await connection.OpenAsync(Ct);
+        var digest = new System.Text.StringBuilder();
+
+        foreach (string table in tables)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText =
+                $"SELECT count(*) || ':' || coalesce(md5(string_agg(t::text, '|' ORDER BY t::text)), '') FROM \"{table}\" t";
+            digest.Append(table).Append('=').Append(await command.ExecuteScalarAsync(Ct)).Append('\n');
+        }
+
+        return digest.ToString();
+    }
+
+    /// <summary>
+    /// A near miss: sends <paramref name="request"/> and asserts it was refused with
+    /// <paramref name="status"/> (and TopoMojo's <c>{"message"}</c> body when <paramref name="message"/> is
+    /// given), that no row of this test's database changed, and that the hypervisor saw no call mentioning
+    /// any of <paramref name="hypervisorKeys"/> (the ids the test owns: a workspace, a gamespace, a VM).
+    /// </summary>
+    protected async Task<HttpResponseMessage> AssertRefused(
+        HttpStatusCode status,
+        string message,
+        Func<Task<HttpResponseMessage>> request,
+        params string[] hypervisorKeys)
+    {
+        string before = await DatabaseDigest();
+        var calls = hypervisorKeys.ToDictionary(k => k, k => Hypervisor.CallsMentioning(k).Length);
+
+        var response = await request();
+
+        if (message is null)
+            await AssertStatus(status, response);
+        else
+            await AssertError(status, message, response);
+
+        Assert.Equal(before, await DatabaseDigest());
+
+        foreach (var (key, count) in calls)
+            Assert.True(
+                Hypervisor.CallsMentioning(key).Length == count,
+                $"The hypervisor was called about {key}: {string.Join(", ", Hypervisor.CallsMentioning(key).Skip(count).Select(c => c.Method))}");
+
+        return response;
+    }
+
+    /// <summary>A near miss refused by <c>Forbid()</c>: 403, empty body, nothing written, no hypervisor call.</summary>
+    protected Task<HttpResponseMessage> AssertForbidden(Func<Task<HttpResponseMessage>> request, params string[] hypervisorKeys) =>
+        AssertRefused(HttpStatusCode.Forbidden, null, request, hypervisorKeys);
 
     /// <summary>Reads a success body the way TopoMojo writes it.</summary>
     protected static Task<T> Read<T>(HttpResponseMessage response) => ReadAsync<T>(response, Json);

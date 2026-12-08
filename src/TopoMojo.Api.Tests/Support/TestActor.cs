@@ -53,7 +53,12 @@ public sealed class TestActorBuilder(TopoMojoDbContext db)
         return this;
     }
 
-    /// <summary>The role the identity provider last assigned (<c>User.LastIdpAssignedRole</c>).</summary>
+    /// <summary>
+    /// The role the identity provider last assigned (<c>User.LastIdpAssignedRole</c>). The claims
+    /// transformation rewrites it from the token's roles claim on every request it does not answer from its
+    /// cache, so a request without that claim sets it back to null: send the IdP roles claim
+    /// (<c>X-Test-Json-Claim</c>) for the role to hold, and expect the write in a database digest.
+    /// </summary>
     public TestActorBuilder WithIdpRole(UserRole role)
     {
         _idpRole = role;
