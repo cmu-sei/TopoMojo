@@ -11,7 +11,7 @@ using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Template;
+namespace TopoMojo.Api.Tests.Features.Templates;
 
 /// <summary>
 /// Template favorites are an administrator's list: each route checks <c>Actor.IsAdmin</c> inline, so a

@@ -13,7 +13,7 @@ using TopoMojo.Hypervisor;
 using Xunit;
 using TemplateModel = TopoMojo.Api.Models.Template;
 
-namespace TopoMojo.Api.Tests.Features.Template;
+namespace TopoMojo.Api.Tests.Features.Templates;
 
 /// <summary>
 /// Who may call each <c>TemplateController</c> route. A template's own gate (<c>TemplateService.CanEdit</c>)

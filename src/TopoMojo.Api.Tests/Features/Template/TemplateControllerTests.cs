@@ -17,7 +17,7 @@ using TopoMojo.Hypervisor;
 using Xunit;
 using TemplateModel = TopoMojo.Api.Models.Template;
 
-namespace TopoMojo.Api.Tests.Features.Template;
+namespace TopoMojo.Api.Tests.Features.Templates;
 
 /// <summary>
 /// What <c>TemplateController</c>'s routes store, return and ask of the hypervisor. Callers are the least

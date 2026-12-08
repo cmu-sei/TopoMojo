@@ -13,7 +13,7 @@ using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Template;
+namespace TopoMojo.Api.Tests.Features.Templates;
 
 /// <summary>A host whose hypervisor is Proxmox-shaped: templates are template VMs, not disk files.</summary>
 public class ProxmoxTemplateFactory : TopoMojoAppFactory
