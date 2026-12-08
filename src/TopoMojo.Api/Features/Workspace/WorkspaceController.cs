@@ -20,7 +20,8 @@ namespace TopoMojo.Api.Controllers
         ILogger<WorkspaceController> logger,
         IHubContext<AppHub, IHubEvent> hub,
         IHypervisorService podService,
-        WorkspaceService workspaceService
+        WorkspaceService workspaceService,
+        HubChannels hubChannels
         ) : BaseController(logger, hub)
     {
         /// <summary>
@@ -396,6 +397,8 @@ namespace TopoMojo.Api.Controllers
             )) return Forbid();
 
             await workspaceService.Delist(id, sid, Actor.IsAdmin);
+
+            await hubChannels.Evict(sid, id);
 
             return Ok();
         }

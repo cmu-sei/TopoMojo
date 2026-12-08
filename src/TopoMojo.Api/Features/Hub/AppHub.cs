@@ -39,6 +39,8 @@ namespace TopoMojo.Api.Hubs
     /// Every client-sent broadcast goes only to that channel, and only while the
     /// caller still passes the Listen check, so a connection can't publish into a
     /// channel it never joined or keep publishing after its access is removed.
+    /// Removing a worker or player also takes their connections out of the
+    /// channel (see <see cref="HubChannels"/>), so they stop receiving it too.
     /// </remarks>
     [Authorize(AppConstants.TicketOnlyPolicy)]
     public class AppHub(
@@ -47,14 +49,14 @@ namespace TopoMojo.Api.Hubs
         HubCache cache
         ) : Hub<IHubEvent>, IHubAction
     {
-        private const string ChannelKey = "channelId";
-
         private readonly ILogger<AppHub> _logger = logger;
         private readonly HubCache _cache = cache;
         private readonly IUserStore _store = userStore;
 
-        private string JoinedChannel => Context.Items.TryGetValue(ChannelKey, out object value)
-            ? value as string
+        // HubCache is the record of which channel each connection is in, so that
+        // HubChannels.Evict can take a connection out from outside the hub.
+        private string JoinedChannel => _cache.Connections.TryGetValue(Context.ConnectionId, out var connection)
+            ? connection.Room
             : null;
 
         public async override Task OnConnectedAsync()
@@ -76,7 +78,6 @@ namespace TopoMojo.Api.Hubs
 
             if (!string.IsNullOrEmpty(channelId))
                 await Leave(channelId);
-            _cache.Connections.TryRemove(Context.ConnectionId, out _);
         }
 
         public async Task Listen(string channelId)
@@ -91,8 +92,6 @@ namespace TopoMojo.Api.Hubs
             var actor = Context.User.ToModel();
 
             await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
-
-            Context.Items[ChannelKey] = channelId;
 
             _cache.Connections[Context.ConnectionId] = new CachedConnection
             {
@@ -118,11 +117,9 @@ namespace TopoMojo.Api.Hubs
                 Context.ConnectionId
             );
 
-            await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
-
-            Context.Items.Remove(ChannelKey);
-
             _cache.Connections.TryRemove(Context.ConnectionId, out CachedConnection _);
+
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
 
             await Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.DEPARTED"));
         }

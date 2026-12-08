@@ -20,7 +20,8 @@ public class GamespaceController(
     IHubContext<AppHub, IHubEvent> hub,
     CoreOptions options,
     GamespaceService gamespaceService,
-    IDistributedCache distributedCache
+    IDistributedCache distributedCache,
+    HubChannels hubChannels
     ) : BaseController(logger, hub)
 {
     private readonly DistributedCacheEntryOptions _cacheOpts = new()
@@ -411,6 +412,8 @@ public class GamespaceController(
         )) return Forbid();
 
         await gamespaceService.Delist(id, subjectId);
+
+        await hubChannels.Evict(subjectId, id);
 
         return Ok();
     }

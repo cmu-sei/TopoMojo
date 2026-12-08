@@ -25,6 +25,7 @@ using Microsoft.Extensions.Options;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Data.Abstractions;
 using TopoMojo.Api.Hubs;
+using UserRole = TopoMojo.Api.Models.UserRole;
 using Xunit;
 
 namespace TopoMojo.Api.Tests;
@@ -37,6 +38,7 @@ public sealed class AppHubChannelTests : IAsyncLifetime
 {
     private const string Ws1 = "ws1";
     private const string Ws2 = "ws2";
+    private const string Gs1 = "gs1";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -77,8 +79,15 @@ public sealed class AppHubChannelTests : IAsyncLifetime
                 new Worker { WorkspaceId = Ws1, SubjectId = "bob" },
                 new Worker { WorkspaceId = Ws1, SubjectId = "carol" },
                 new Worker { WorkspaceId = Ws2, SubjectId = "bob" },
-                new Worker { WorkspaceId = Ws2, SubjectId = "carol" }
+                new Worker { WorkspaceId = Ws2, SubjectId = "carol" },
+                new Worker { WorkspaceId = Ws1, SubjectId = "root" }
             );
+            ctx.Gamespaces.Add(new Data.Gamespace { Id = Gs1, Name = Gs1, ManagerId = "mgr" });
+            ctx.Players.AddRange(
+                new Player { GamespaceId = Gs1, SubjectId = "pat" },
+                new Player { GamespaceId = Gs1, SubjectId = "quinn" }
+            );
+            ctx.Users.Add(new Data.User { Id = "root", Name = "root", Role = UserRole.Administrator });
             await ctx.SaveChangesAsync(Ct);
         });
     }
@@ -87,7 +96,8 @@ public sealed class AppHubChannelTests : IAsyncLifetime
     {
         foreach (var client in _clients)
             await client.DisposeAsync();
-        await _app.DisposeAsync();
+        if (_app is not null)
+            await _app.DisposeAsync();
     }
 
     [Fact]
@@ -153,29 +163,92 @@ public sealed class AppHubChannelTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RemovedMemberCannotBroadcastAndIsDroppedFromTheChannel()
+    public async Task RemovedMemberIsDroppedFromTheChannelOnItsNextBroadcast()
     {
+        // access removed without an eviction: the send-side recheck still catches it
         var alice = await Join("alice", Ws1);
         var carol = await Join("carol", Ws1);
         var bob = await Join("bob", Ws1);
 
-        await WithDb(async ctx =>
-        {
-            ctx.Workers.Remove(await ctx.Workers.SingleAsync(w => w.WorkspaceId == Ws1 && w.SubjectId == "bob", Ct));
-            await ctx.SaveChangesAsync(Ct);
-        });
+        await RemoveWorker("bob", Ws1);
 
         await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Edited", Ws1, new object[0], Ct));
         await alice.WaitFor(1, e => e.ActorId == "bob" && e.Action == "PRESENCE.DEPARTED");
         Assert.DoesNotContain(alice.Events, e => e.ActorId == "bob" && e.Action == "DOCUMENT.UPDATED");
 
-        // bob is out of the group, so he no longer receives the channel's events either
-        int before = bob.Events.Count;
-        await Barrier(carol, alice);
-        await Task.Delay(200, Ct);
-        Assert.Equal(before, bob.Events.Count);
-        // and a later broadcast attempt is still rejected
+        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
+        await Flush(bob);
+        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
+    }
+
+    [Fact]
+    public async Task EvictedMemberStopsReceivingWithoutSendingAnything()
+    {
+        var alice = await Join("alice", Ws1);
+        var carol = await Join("carol", Ws1);
+        var bob = await Join("bob", Ws1);
+        var bobOtherTab = await Join("bob", Ws1);
+
+        await RemoveWorker("bob", Ws1);
+        await Evict("bob", Ws1);
+
+        await alice.WaitFor(1, e => e.ActorId == "bob" && e.Action == "PRESENCE.DEPARTED");
+
+        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
+        await Flush(bob);
+        await Flush(bobOtherTab);
+        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
+        Assert.DoesNotContain(bobOtherTab.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
+
+        // an evicted connection's sends are rejected, and its later Leave doesn't announce again
         await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Greet", Ws1, Ct));
+        await bob.Connection.InvokeAsync("Leave", Ws1, Ct);
+        await Flush(alice);
+        Assert.Single(alice.Events, e => e.ActorId == "bob" && e.Action == "PRESENCE.DEPARTED");
+    }
+
+    [Fact]
+    public async Task EvictKeepsAnAdminInTheChannel()
+    {
+        var alice = await Join("alice", Ws1);
+        var root = await Join("root", Ws1, admin: true);
+
+        await RemoveWorker("root", Ws1);
+        await Evict("root", Ws1);
+
+        await Barrier(alice, root);
+        await root.Connection.InvokeAsync("Greet", Ws1, Ct);
+        await alice.WaitFor(1, e => e.ActorId == "root" && e.Action == "PRESENCE.GREETED");
+        Assert.DoesNotContain(alice.Events, e => e.ActorId == "root" && e.Action == "PRESENCE.DEPARTED");
+    }
+
+    [Fact]
+    public async Task GamespaceChannelIsLimitedToItsManagerAndPlayers()
+    {
+        var manager = await Join("mgr", Gs1);
+        var pat = await Join("pat", Gs1);
+        var quinn = await Join("quinn", Gs1);
+        var mallory = await Connect("mallory");
+
+        await Assert.ThrowsAsync<HubException>(() => mallory.Connection.InvokeAsync("Listen", Gs1, Ct));
+        await AssertEveryBroadcastRejected(mallory, Gs1);
+
+        await Barrier(pat, manager);
+        await Barrier(manager, quinn);
+        Assert.DoesNotContain(manager.Events, e => e.ActorId == "mallory");
+
+        await WithDb(async ctx =>
+        {
+            ctx.Players.Remove(await ctx.Players.SingleAsync(p => p.GamespaceId == Gs1 && p.SubjectId == "pat", Ct));
+            await ctx.SaveChangesAsync(Ct);
+        });
+        await Evict("pat", Gs1);
+
+        await manager.WaitFor(1, e => e.ActorId == "pat" && e.Action == "PRESENCE.DEPARTED");
+        await quinn.Connection.InvokeAsync("Greet", Gs1, Ct);
+        await Flush(pat);
+        Assert.DoesNotContain(pat.Events, e => e.ActorId == "quinn" && e.Action == "PRESENCE.GREETED");
+        await Assert.ThrowsAsync<HubException>(() => pat.Connection.InvokeAsync("Greet", Gs1, Ct));
     }
 
     private static async Task AssertEveryBroadcastRejected(HubClient client, string channel)
@@ -197,6 +270,31 @@ public sealed class AppHubChannelTests : IAsyncLifetime
         string channel = sender.Channel;
         await sender.Connection.InvokeAsync("Greet", channel, Ct);
         await receiver.WaitFor(1, e => e.ActorId == sender.Id && e.Action == "PRESENCE.GREETED");
+    }
+
+    /// <summary>
+    /// Sends a marker straight to one connection and waits for it. A connection gets
+    /// its messages in order, so anything sent to it earlier has arrived by then.
+    /// </summary>
+    private async Task Flush(HubClient client)
+    {
+        var hub = _app.Services.GetRequiredService<IHubContext<AppHub, IHubEvent>>();
+        string marker = Guid.NewGuid().ToString("n");
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(AppConstants.SubjectClaimName, marker)]));
+        await hub.Clients.Client(client.Connection.ConnectionId).PresenceEvent(new BroadcastEvent(principal, "TEST.MARKER"));
+        await client.WaitFor(1, e => e.ActorId == marker);
+    }
+
+    private Task RemoveWorker(string subjectId, string workspaceId) => WithDb(async ctx =>
+    {
+        ctx.Workers.Remove(await ctx.Workers.SingleAsync(w => w.WorkspaceId == workspaceId && w.SubjectId == subjectId, Ct));
+        await ctx.SaveChangesAsync(Ct);
+    });
+
+    private async Task Evict(string subjectId, string channelId)
+    {
+        using var scope = _app.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<HubChannels>().Evict(subjectId, channelId);
     }
 
     private async Task WithDb(Func<TopoMojoDbContext, Task> action)

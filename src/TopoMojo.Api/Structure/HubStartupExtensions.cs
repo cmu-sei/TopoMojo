@@ -17,6 +17,7 @@ namespace Microsoft.Extensions.DependencyInjection
             services
                 .AddSingleton<HubCache>()
                 .AddSingleton<IUserIdProvider, SubjectProvider>()
+                .AddScoped<HubChannels>()
             ;
 
             return services;
