@@ -13,7 +13,7 @@ using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Workspace;
+namespace TopoMojo.Api.Tests.Features.Workspaces;
 
 /// <summary>
 /// Who may call each <c>WorkspaceController</c> action: the least-privileged caller the gate admits, and

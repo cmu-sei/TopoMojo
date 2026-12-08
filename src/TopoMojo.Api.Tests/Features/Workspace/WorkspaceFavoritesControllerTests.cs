@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using TopoMojo.Api.Tests.Support;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Workspace;
+namespace TopoMojo.Api.Tests.Features.Workspaces;
 
 /// <summary>
 /// A caller's workspace favorites: any authenticated caller keeps its own, and only its own. The rows read

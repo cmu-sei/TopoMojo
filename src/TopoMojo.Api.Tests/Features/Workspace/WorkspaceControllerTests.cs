@@ -14,7 +14,7 @@ using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
-namespace TopoMojo.Api.Tests.Features.Workspace;
+namespace TopoMojo.Api.Tests.Features.Workspaces;
 
 /// <summary>
 /// What each <c>WorkspaceController</c> action stores, returns and asks of the hypervisor, for a caller
@@ -506,7 +506,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
         Assert.True(await ReadBack(db => db.WorkspaceFavorites.AnyAsync(f => f.WorkspaceId == workspace.Id, Ct)));
     }
 
-    /// <summary>When the hypervisor fails to remove the VMs the delete is answered with its message and the workspace stays.</summary>
+    /// <summary>When the hypervisor fails to remove the VMs the delete is refused and the workspace stays.</summary>
     [Fact]
     public async Task Delete_keeps_the_workspace_when_the_hypervisor_fails()
     {
