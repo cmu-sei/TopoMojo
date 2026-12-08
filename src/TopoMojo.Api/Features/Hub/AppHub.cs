@@ -91,15 +91,26 @@ namespace TopoMojo.Api.Hubs
 
             var actor = Context.User.ToModel();
 
-            await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
-
-            _cache.Connections[Context.ConnectionId] = new CachedConnection
+            var entry = new CachedConnection
             {
                 Id = Context.ConnectionId,
                 ProfileId = actor.Id,
                 ProfileName = actor.Name,
                 Room = channelId
             };
+
+            // Record the connection before joining the group, then check access again.
+            // Access removed while this ran is either seen by the second check, or was
+            // removed after the record was visible to HubChannels.Evict, which evicts it.
+            _cache.Connections[Context.ConnectionId] = entry;
+            await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
+
+            if (!await CanJoin(channelId))
+            {
+                _cache.Connections.TryRemove(KeyValuePair.Create(Context.ConnectionId, entry));
+                await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
+                throw new ActionForbidden();
+            }
 
             await Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.ARRIVED"));
         }

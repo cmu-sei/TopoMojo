@@ -21,7 +21,8 @@ public class HubChannels(
     /// <summary>
     /// Takes a subject's connections out of a channel once their access to it has
     /// been removed, so they stop receiving its events, and tells the rest of the
-    /// channel they left. Admins keep their connections, since they can join any channel.
+    /// channel they left. A subject who can still join the channel another way
+    /// (an admin, or a gamespace's manager) keeps their connections.
     /// </summary>
     public async Task Evict(string subjectId, string channelId)
     {
@@ -36,11 +37,23 @@ public class HubChannels(
         if (user is not null && UserService.ResolveEffectiveRole(user.Role, user.LastIdpAssignedRole) == UserRole.Administrator)
             return;
 
+        if (await userStore.CanInteract(subjectId, channelId))
+            return;
+
+        int removed = 0;
         foreach (var connection in connections)
         {
-            cache.Connections.TryRemove(connection.Id, out _);
+            // Only remove the entry seen above: if the connection has since moved to
+            // another channel, its new entry stays.
+            if (!cache.Connections.TryRemove(KeyValuePair.Create(connection.Id, connection)))
+                continue;
+
             await hub.Groups.RemoveFromGroupAsync(connection.Id, channelId);
+            removed++;
         }
+
+        if (removed == 0)
+            return;
 
         var subject = new ClaimsPrincipal(new ClaimsIdentity(
         [
