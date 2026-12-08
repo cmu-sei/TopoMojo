@@ -30,8 +30,16 @@ namespace TopoMojo.Api.Hubs
         Task Greet(string id);
         // Task Typing(string id, bool value);
         Task TemplateMessage(string action, Template model);
+        Task Edited(string id, object edits);
+        Task CursorChanged(string id, object positions);
     }
 
+    /// <remarks>
+    /// A connection is in at most one channel: the one it last joined with Listen.
+    /// Every client-sent broadcast goes only to that channel, and only while the
+    /// caller still passes the Listen check, so a connection can't publish into a
+    /// channel it never joined or keep publishing after its access is removed.
+    /// </remarks>
     [Authorize(AppConstants.TicketOnlyPolicy)]
     public class AppHub(
         ILogger<AppHub> logger,
@@ -39,9 +47,15 @@ namespace TopoMojo.Api.Hubs
         HubCache cache
         ) : Hub<IHubEvent>, IHubAction
     {
+        private const string ChannelKey = "channelId";
+
         private readonly ILogger<AppHub> _logger = logger;
         private readonly HubCache _cache = cache;
         private readonly IUserStore _store = userStore;
+
+        private string JoinedChannel => Context.Items.TryGetValue(ChannelKey, out object value)
+            ? value as string
+            : null;
 
         public async override Task OnConnectedAsync()
         {
@@ -58,65 +72,65 @@ namespace TopoMojo.Api.Hubs
         {
             await base.OnDisconnectedAsync(ex);
 
-            string channelId = Context.Items["channelId"]?.ToString();
+            string channelId = JoinedChannel;
 
             if (!string.IsNullOrEmpty(channelId))
                 await Leave(channelId);
             _cache.Connections.TryRemove(Context.ConnectionId, out _);
         }
 
-        public Task Listen(string channelId)
+        public async Task Listen(string channelId)
         {
+            if (!await CanJoin(channelId))
+                throw new ActionForbidden();
+
+            string current = JoinedChannel;
+            if (!string.IsNullOrEmpty(current) && current != channelId)
+                await Leave(current);
+
             var actor = Context.User.ToModel();
 
-            // a gamespace apikey yields a user.id == gamespace.id
-            if (
-                !actor.IsAdmin &&
-                Context.UserIdentifier != channelId &&
-                !_store.CanInteract(Context.UserIdentifier, channelId).Result
-            )
+            await Groups.AddToGroupAsync(Context.ConnectionId, channelId);
+
+            Context.Items[ChannelKey] = channelId;
+
+            _cache.Connections[Context.ConnectionId] = new CachedConnection
             {
-                throw new ActionForbidden();
-            }
+                Id = Context.ConnectionId,
+                ProfileId = actor.Id,
+                ProfileName = actor.Name,
+                Room = channelId
+            };
 
-            Groups.AddToGroupAsync(Context.ConnectionId, channelId);
-
-            if (!Context.Items.ContainsKey("channelId"))
-                Context.Items.Add("channelId", channelId);
-
-            _cache.Connections.TryAdd(Context.ConnectionId,
-                new CachedConnection
-                {
-                    Id = Context.ConnectionId,
-                    ProfileId = actor.Id,
-                    ProfileName = actor.Name,
-                    Room = channelId
-                }
-            );
-
-            return Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.ARRIVED"));
+            await Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.ARRIVED"));
         }
 
-        public Task Leave(string channelId)
+        public async Task Leave(string channelId)
         {
+            // Only the joined channel can be left; anything else is a no-op, so
+            // a client can't announce a departure in a channel it isn't in.
+            if (string.IsNullOrEmpty(channelId) || channelId != JoinedChannel)
+                return;
+
             _logger.LogDebug("leave {channelId} {name} {cid}",
                 channelId,
                 Context.User?.Identity.Name,
                 Context.ConnectionId
             );
 
-            Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, channelId);
 
-            Context.Items.Remove("channelId");
+            Context.Items.Remove(ChannelKey);
 
             _cache.Connections.TryRemove(Context.ConnectionId, out CachedConnection _);
 
-            return Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.DEPARTED"));
+            await Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.DEPARTED"));
         }
 
-        public Task Greet(string channelId)
+        public async Task Greet(string channelId)
         {
-            return Clients.OthersInGroup(channelId).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.GREETED"));
+            string channel = await AuthorizeBroadcast(channelId);
+            await Clients.OthersInGroup(channel).PresenceEvent(new BroadcastEvent(Context.User, "PRESENCE.GREETED"));
         }
 
         // public Task Typing(string channelId, bool val)
@@ -124,19 +138,54 @@ namespace TopoMojo.Api.Hubs
         //     return Clients.OthersInGroup(channelId).ChatEvent(new BroadcastEvent<Message>(Context.User, (val) ? "CHAT.TYPING" : "CHAT.IDLE", null));
         // }
 
-        public Task TemplateMessage(string action, Template model)
+        public async Task TemplateMessage(string action, Template model)
         {
-            return Clients.OthersInGroup(model.WorkspaceId).TemplateEvent(new BroadcastEvent<Template>(Context.User, action, model));
+            string channel = await AuthorizeBroadcast(model?.WorkspaceId);
+            await Clients.OthersInGroup(channel).TemplateEvent(new BroadcastEvent<Template>(Context.User, action, model));
         }
 
-        public Task Edited(string channelId, object edits)
+        public async Task Edited(string channelId, object edits)
         {
-            return Clients.OthersInGroup(channelId).DocumentEvent(new BroadcastEvent<object>(Context.User, "DOCUMENT.UPDATED", edits));
+            string channel = await AuthorizeBroadcast(channelId);
+            await Clients.OthersInGroup(channel).DocumentEvent(new BroadcastEvent<object>(Context.User, "DOCUMENT.UPDATED", edits));
         }
 
-        public Task CursorChanged(string channelId, object positions)
+        public async Task CursorChanged(string channelId, object positions)
         {
-            return Clients.OthersInGroup(channelId).DocumentEvent(new BroadcastEvent<object>(Context.User, "DOCUMENT.CURSOR", positions));
+            string channel = await AuthorizeBroadcast(channelId);
+            await Clients.OthersInGroup(channel).DocumentEvent(new BroadcastEvent<object>(Context.User, "DOCUMENT.CURSOR", positions));
+        }
+
+        /// <summary>
+        /// Returns the joined channel if the caller named it and may still use it.
+        /// A connection that has lost access is removed from the channel.
+        /// </summary>
+        private async Task<string> AuthorizeBroadcast(string channelId)
+        {
+            string joined = JoinedChannel;
+
+            if (string.IsNullOrEmpty(joined) || joined != channelId)
+                throw new ActionForbidden();
+
+            if (!await CanJoin(joined))
+            {
+                await Leave(joined);
+                throw new ActionForbidden();
+            }
+
+            return joined;
+        }
+
+        private async Task<bool> CanJoin(string channelId)
+        {
+            if (string.IsNullOrEmpty(channelId))
+                return false;
+
+            // a gamespace apikey yields a user.id == gamespace.id
+            return
+                Context.User.ToModel().IsAdmin ||
+                Context.UserIdentifier == channelId ||
+                await _store.CanInteract(Context.UserIdentifier, channelId);
         }
 
     }
