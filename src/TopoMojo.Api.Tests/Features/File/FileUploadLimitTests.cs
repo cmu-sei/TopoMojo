@@ -15,8 +15,7 @@ namespace TopoMojo.Api.Tests.Features.Files;
 
 /// <summary>
 /// <c>FileUpload:MaxFileBytes</c>: <c>FileController.UploadWorkspaceFile</c> compares the limit with the
-/// <c>size</c> the client declares in the metadata. The limit it also hands the upload handler as
-/// <c>MultipartBodyLengthLimit</c> is set on form options the handler's reader never reads.
+/// <c>size</c> the client declares in the metadata.
 /// </summary>
 public class FileUploadLimitTests(DatabaseFixture fixture, UploadLimitFactory factory)
     : ApiTestBase(fixture, factory), IClassFixture<UploadLimitFactory>
