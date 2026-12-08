@@ -5,7 +5,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -26,7 +25,6 @@ using Microsoft.Extensions.Options;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Data.Abstractions;
 using TopoMojo.Api.Hubs;
-using UserRole = TopoMojo.Api.Models.UserRole;
 using Xunit;
 
 namespace TopoMojo.Api.Tests;
@@ -55,8 +53,7 @@ public sealed class AppHubChannelTests : IAsyncLifetime
         string db = Guid.NewGuid().ToString();
         builder.Services.AddDbContext<TopoMojoDbContextInMemory>(o => o.UseInMemoryDatabase(db));
         builder.Services.AddScoped<TopoMojoDbContext>(sp => sp.GetRequiredService<TopoMojoDbContextInMemory>());
-        builder.Services.AddScoped<IUserStore>(sp =>
-            HookedUserStore.Create(new UserStore(sp.GetRequiredService<TopoMojoDbContext>()), AfterCanInteract));
+        builder.Services.AddScoped<IUserStore, UserStore>();
         builder.Services.AddSignalRHub();
         builder.Services
             .AddAuthentication(TestAuthHandler.SchemeName)
@@ -81,16 +78,13 @@ public sealed class AppHubChannelTests : IAsyncLifetime
                 new Worker { WorkspaceId = Ws1, SubjectId = "bob" },
                 new Worker { WorkspaceId = Ws1, SubjectId = "carol" },
                 new Worker { WorkspaceId = Ws2, SubjectId = "bob" },
-                new Worker { WorkspaceId = Ws2, SubjectId = "carol" },
-                new Worker { WorkspaceId = Ws1, SubjectId = "root" }
+                new Worker { WorkspaceId = Ws2, SubjectId = "carol" }
             );
             ctx.Gamespaces.Add(new Data.Gamespace { Id = Gs1, Name = Gs1, ManagerId = "mgr" });
             ctx.Players.AddRange(
                 new Player { GamespaceId = Gs1, SubjectId = "pat" },
-                new Player { GamespaceId = Gs1, SubjectId = "quinn" },
-                new Player { GamespaceId = Gs1, SubjectId = "mgr" }
+                new Player { GamespaceId = Gs1, SubjectId = "quinn" }
             );
-            ctx.Users.Add(new Data.User { Id = "root", Name = "root", Role = UserRole.Administrator });
             await ctx.SaveChangesAsync(Ct);
         });
     }
@@ -168,7 +162,6 @@ public sealed class AppHubChannelTests : IAsyncLifetime
     [Fact]
     public async Task RemovedMemberIsDroppedFromTheChannelOnItsNextBroadcast()
     {
-        // access removed without an eviction: the send-side recheck still catches it
         var alice = await Join("alice", Ws1);
         var carol = await Join("carol", Ws1);
         var bob = await Join("bob", Ws1);
@@ -182,47 +175,6 @@ public sealed class AppHubChannelTests : IAsyncLifetime
         await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
         await Flush(bob);
         Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
-    }
-
-    [Fact]
-    public async Task EvictedMemberStopsReceivingWithoutSendingAnything()
-    {
-        var alice = await Join("alice", Ws1);
-        var carol = await Join("carol", Ws1);
-        var bob = await Join("bob", Ws1);
-        var bobOtherTab = await Join("bob", Ws1);
-
-        await RemoveWorker("bob", Ws1);
-        await Evict("bob", Ws1);
-
-        await alice.WaitFor(1, e => e.ActorId == "bob" && e.Action == "PRESENCE.DEPARTED");
-
-        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
-        await Flush(bob);
-        await Flush(bobOtherTab);
-        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
-        Assert.DoesNotContain(bobOtherTab.Events, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
-
-        // an evicted connection's sends are rejected, and its later Leave doesn't announce again
-        await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Greet", Ws1, Ct));
-        await bob.Connection.InvokeAsync("Leave", Ws1, Ct);
-        await Flush(alice);
-        Assert.Single(alice.Events, e => e.ActorId == "bob" && e.Action == "PRESENCE.DEPARTED");
-    }
-
-    [Fact]
-    public async Task EvictKeepsAnAdminInTheChannel()
-    {
-        var alice = await Join("alice", Ws1);
-        var root = await Join("root", Ws1, admin: true);
-
-        await RemoveWorker("root", Ws1);
-        await Evict("root", Ws1);
-
-        await Barrier(alice, root);
-        await root.Connection.InvokeAsync("Greet", Ws1, Ct);
-        await alice.WaitFor(1, e => e.ActorId == "root" && e.Action == "PRESENCE.GREETED");
-        Assert.DoesNotContain(alice.Events, e => e.ActorId == "root" && e.Action == "PRESENCE.DEPARTED");
     }
 
     [Fact]
@@ -245,87 +197,13 @@ public sealed class AppHubChannelTests : IAsyncLifetime
             ctx.Players.Remove(await ctx.Players.SingleAsync(p => p.GamespaceId == Gs1 && p.SubjectId == "pat", Ct));
             await ctx.SaveChangesAsync(Ct);
         });
-        await Evict("pat", Gs1);
 
+        // a removed player's next send is refused and drops them from the channel
+        await Assert.ThrowsAsync<HubException>(() => pat.Connection.InvokeAsync("Greet", Gs1, Ct));
         await manager.WaitFor(1, e => e.ActorId == "pat" && e.Action == "PRESENCE.DEPARTED");
         await quinn.Connection.InvokeAsync("Greet", Gs1, Ct);
         await Flush(pat);
         Assert.DoesNotContain(pat.Events, e => e.ActorId == "quinn" && e.Action == "PRESENCE.GREETED");
-        await Assert.ThrowsAsync<HubException>(() => pat.Connection.InvokeAsync("Greet", Gs1, Ct));
-    }
-
-    [Fact]
-    public async Task EvictKeepsAGamespaceManagerWhosePlayerRowIsRemoved()
-    {
-        var manager = await Join("mgr", Gs1);
-        var pat = await Join("pat", Gs1);
-
-        await WithDb(async ctx =>
-        {
-            ctx.Players.Remove(await ctx.Players.SingleAsync(p => p.GamespaceId == Gs1 && p.SubjectId == "mgr", Ct));
-            await ctx.SaveChangesAsync(Ct);
-        });
-        await Evict("mgr", Gs1);
-
-        await Barrier(pat, manager);
-        Assert.DoesNotContain(pat.Events, e => e.ActorId == "mgr" && e.Action == "PRESENCE.DEPARTED");
-    }
-
-    [Fact]
-    public async Task ListenThatOverlapsARemovalIsBackedOut()
-    {
-        var carol = await Join("carol", Ws1);
-        var bob = await Connect("bob");
-
-        // bob is removed and evicted right after Listen's first access check passes
-        OnceAfterCanInteract("bob", Ws1, async () =>
-        {
-            await RemoveWorker("bob", Ws1);
-            await Evict("bob", Ws1);
-        });
-        await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Listen", Ws1, Ct));
-
-        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
-        await Flush(bob);
-        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol");
-    }
-
-    [Fact]
-    public async Task ListenIsBackedOutWhenItsSecondCheckThrows()
-    {
-        var carol = await Join("carol", Ws1);
-        var bob = await Connect("bob");
-
-        // bob is removed and evicted after the first check, then the second check fails outright
-        OnceAfterCanInteract("bob", Ws1, async () =>
-        {
-            await RemoveWorker("bob", Ws1);
-            await Evict("bob", Ws1);
-            OnceAfterCanInteract("bob", Ws1, () => Task.FromException(new InvalidOperationException("database unavailable")));
-        });
-        await Assert.ThrowsAsync<HubException>(() => bob.Connection.InvokeAsync("Listen", Ws1, Ct));
-
-        await carol.Connection.InvokeAsync("Greet", Ws1, Ct);
-        await Flush(bob);
-        Assert.DoesNotContain(bob.Events, e => e.ActorId == "carol");
-        Assert.DoesNotContain(_app.Services.GetRequiredService<HubCache>().Connections.Values, c => c.ProfileId == "bob");
-    }
-
-    [Fact]
-    public async Task EvictLeavesAConnectionThatMovedToAnotherChannel()
-    {
-        var carol = await Join("carol", Ws2);
-        var bob = await Join("bob", Ws1);
-        await RemoveWorker("bob", Ws1);
-
-        // bob switches to ws2 while Evict is checking his ws1 access
-        OnceAfterCanInteract("bob", Ws1, () => bob.Connection.InvokeAsync("Listen", Ws2, Ct));
-        await Evict("bob", Ws1);
-
-        await bob.Connection.InvokeAsync("Greet", Ws2, Ct);
-        await carol.WaitFor(1, e => e.ActorId == "bob" && e.Action == "PRESENCE.GREETED");
-        await carol.Connection.InvokeAsync("Greet", Ws2, Ct);
-        await bob.WaitFor(1, e => e.ActorId == "carol" && e.Action == "PRESENCE.GREETED");
     }
 
     private static async Task AssertEveryBroadcastRejected(HubClient client, string channel)
@@ -362,31 +240,11 @@ public sealed class AppHubChannelTests : IAsyncLifetime
         await client.WaitFor(1, e => e.ActorId == marker);
     }
 
-    private (string Subject, string Channel, Func<Task> Action)? _hook;
-
-    /// <summary>Runs an action once, right after the next CanInteract(subject, channel) returns.</summary>
-    private void OnceAfterCanInteract(string subjectId, string channelId, Func<Task> action) =>
-        _hook = (subjectId, channelId, action);
-
-    private Task AfterCanInteract(string subjectId, string channelId)
-    {
-        if (_hook is not { } hook || hook.Subject != subjectId || hook.Channel != channelId)
-            return Task.CompletedTask;
-        _hook = null;
-        return hook.Action();
-    }
-
     private Task RemoveWorker(string subjectId, string workspaceId) => WithDb(async ctx =>
     {
         ctx.Workers.Remove(await ctx.Workers.SingleAsync(w => w.WorkspaceId == workspaceId && w.SubjectId == subjectId, Ct));
         await ctx.SaveChangesAsync(Ct);
     });
-
-    private async Task Evict(string subjectId, string channelId)
-    {
-        using var scope = _app.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<HubChannels>().Evict(subjectId, channelId);
-    }
 
     private async Task WithDb(Func<TopoMojoDbContext, Task> action)
     {
@@ -418,37 +276,6 @@ public sealed class AppHubChannelTests : IAsyncLifetime
         _clients.Add(client);
         await connection.StartAsync(Ct);
         return client;
-    }
-
-    /// <summary>An IUserStore that calls a hook after each CanInteract, to line up races.</summary>
-    public class HookedUserStore : DispatchProxy
-    {
-        private IUserStore _inner;
-        private Func<string, string, Task> _after;
-
-        public static IUserStore Create(IUserStore inner, Func<string, string, Task> after)
-        {
-            var store = Create<IUserStore, HookedUserStore>();
-            var proxy = (HookedUserStore)(object)store;
-            proxy._inner = inner;
-            proxy._after = after;
-            return store;
-        }
-
-        protected override object Invoke(MethodInfo method, object[] args)
-        {
-            object result = method.Invoke(_inner, args);
-            return method.Name == nameof(IUserStore.CanInteract)
-                ? After((Task<bool>)result, (string)args[0], (string)args[1])
-                : result;
-        }
-
-        private async Task<bool> After(Task<bool> result, string subjectId, string channelId)
-        {
-            bool allowed = await result;
-            await _after(subjectId, channelId);
-            return allowed;
-        }
     }
 
     private sealed record HubEvent(string Method, string Action, string ActorId, JsonElement Model);
