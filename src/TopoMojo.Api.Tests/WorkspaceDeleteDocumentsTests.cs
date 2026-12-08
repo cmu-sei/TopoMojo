@@ -8,10 +8,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
+using TopoMojo.Api.Tests.Support;
 
 namespace TopoMojo.Api.Tests;
 
-public sealed class WorkspaceDeleteDocumentsTests
+public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private static WorkspaceService CreateService(DocRootFixture fixture) => new(
         fixture.Store,
@@ -29,7 +30,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceRemovesItsDocumentAndImages()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         fixture.WriteDocuments(id);
 
@@ -43,7 +44,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceLeavesOtherWorkspacesFiles()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         string other = await fixture.AddWorkspace();
         fixture.WriteDocuments(id);
@@ -61,7 +62,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceWithoutDocumentsSucceeds()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
 
         await CreateService(fixture).Delete(id);
@@ -80,7 +81,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [InlineData(null)]
     public void RemoveRefusesAnIdThatIsNotASingleContainedSegment(string id)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string parent = Path.GetDirectoryName(fixture.Root);
         File.WriteAllText(Path.Combine(parent, "outside.md"), "keep");
         Directory.CreateDirectory(Path.Combine(fixture.Root, "sub", "dir"));
@@ -95,7 +96,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public void RemoveLeavesASymlinkedImageDirectoryAndItsTarget()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = "0123456789abcdef0123456789abcdef";
         string target = Path.Combine(Path.GetDirectoryName(fixture.Root), "elsewhere");
         Directory.CreateDirectory(target);
@@ -110,7 +111,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public void RemoveWorksWithARelativeDocRoot()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = "0123456789abcdef0123456789abcdef";
         fixture.WriteDocuments(id);
         string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), fixture.Root);

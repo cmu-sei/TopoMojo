@@ -29,7 +29,7 @@ public sealed class JsonExceptionMiddlewareTests
         await middleware.Invoke(context, cache);
 
         context.Response.Body.Position = 0;
-        string body = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        string body = await new StreamReader(context.Response.Body).ReadToEndAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(400, context.Response.StatusCode);
         Assert.Contains("Ask an administrator.", body);

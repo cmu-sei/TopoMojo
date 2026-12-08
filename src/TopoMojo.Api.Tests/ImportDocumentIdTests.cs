@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
+using TopoMojo.Api.Tests.Support;
 using Xunit;
 
 namespace TopoMojo.Api.Tests;
@@ -20,18 +21,12 @@ namespace TopoMojo.Api.Tests;
 /// Import rewrites a workspace id to this instance's tenant. The workspace's document and images
 /// must follow the new id, or the workspace can't load them.
 /// </summary>
-public sealed class ImportDocumentIdTests : IDisposable
+public sealed class ImportDocumentIdTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string Hex = "0123456789abcdef0123456789abcdef";
 
     private readonly string _root = Path.Combine(
         Path.GetTempPath(), "topomojo-api-tests", Guid.NewGuid().ToString());
-
-    private readonly TopoMojoDbContextInMemory _db = new(
-        new DbContextOptionsBuilder<TopoMojoDbContextInMemory>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options
-    );
 
     private static readonly IMapper Mapper = new MapperConfiguration(
         cfg => cfg.AddMaps(typeof(TransferService).Assembly)
@@ -39,16 +34,17 @@ public sealed class ImportDocumentIdTests : IDisposable
 
     private string DocRoot => Path.Combine(_root, "docs");
 
-    public ImportDocumentIdTests()
+    public override async ValueTask InitializeAsync()
     {
+        await base.InitializeAsync();
         Directory.CreateDirectory(DocRoot);
     }
 
-    public void Dispose()
+    public override async ValueTask DisposeAsync()
     {
-        _db.Dispose();
         if (Directory.Exists(_root))
             Directory.Delete(_root, recursive: true);
+        await base.DisposeAsync();
     }
 
     private async Task Import(string tenant, params (string Name, string Content)[] entries)
@@ -66,8 +62,8 @@ public sealed class ImportDocumentIdTests : IDisposable
         }
 
         var transfer = new TransferService(
-            new WorkspaceStore(_db),
-            new TemplateStore(_db),
+            new WorkspaceStore(Db),
+            new TemplateStore(Db),
             NullLogger<TransferService>.Instance,
             Mapper,
             new CoreOptions { DocPath = DocRoot, Tenant = tenant }
@@ -101,7 +97,7 @@ public sealed class ImportDocumentIdTests : IDisposable
     {
         await Import(tenant, [Data(sourceId), .. Documents(sourceId)]);
 
-        Assert.Equal(expectedId, await _db.Workspaces.Select(w => w.Id).SingleAsync());
+        Assert.Equal(expectedId, await Db.Workspaces.Select(w => w.Id).SingleAsync(Ct));
         Assert.Equal("# doc " + sourceId, File.ReadAllText(Doc(expectedId)));
         Assert.Equal("png " + sourceId, File.ReadAllText(Image(expectedId)));
         Assert.False(File.Exists(Doc(sourceId)));
@@ -128,7 +124,7 @@ public sealed class ImportDocumentIdTests : IDisposable
     {
         await Import(tenant, [Data(sourceId), .. Documents(sourceId)]);
 
-        Assert.Equal(sourceId, await _db.Workspaces.Select(w => w.Id).SingleAsync());
+        Assert.Equal(sourceId, await Db.Workspaces.Select(w => w.Id).SingleAsync(Ct));
         Assert.True(File.Exists(Doc(sourceId)));
         Assert.True(File.Exists(Image(sourceId)));
     }
@@ -140,7 +136,7 @@ public sealed class ImportDocumentIdTests : IDisposable
     public async Task ADuplicateImportLeavesTheExistingWorkspacesDocuments(string sourceId, string tenant)
     {
         string existing = tenant + sourceId[tenant.Length..];
-        await new WorkspaceStore(_db).Create(new Data.Workspace { Id = existing, Name = "existing" });
+        await new WorkspaceStore(Db).Create(new Data.Workspace { Id = existing, Name = "existing" });
         File.WriteAllText(Doc(existing), "# existing");
         Directory.CreateDirectory(Path.Combine(DocRoot, existing));
         File.WriteAllText(Image(existing), "existing png");
@@ -168,7 +164,7 @@ public sealed class ImportDocumentIdTests : IDisposable
     public async Task AnArchiveCantOverwriteAnotherWorkspacesDocuments()
     {
         string existing = "tm" + "fedcba9876543210fedcba98765432";
-        await new WorkspaceStore(_db).Create(new Data.Workspace { Id = existing, Name = "existing" });
+        await new WorkspaceStore(Db).Create(new Data.Workspace { Id = existing, Name = "existing" });
         File.WriteAllText(Doc(existing), "# existing");
         Directory.CreateDirectory(Path.Combine(DocRoot, existing));
         File.WriteAllText(Image(existing), "existing png");

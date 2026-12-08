@@ -8,7 +8,6 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using AutoMapper;
-using Microsoft.EntityFrameworkCore;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using TopoMojo.Hypervisor;
@@ -23,14 +22,11 @@ internal sealed class DocRootFixture : IDisposable
     public string Root { get; } = System.IO.Path.Combine(
         System.IO.Path.GetTempPath(), "topomojo-api-tests", Guid.NewGuid().ToString(), "docs");
 
-    public DocRootFixture()
+    /// <param name="db">A context on the test's own database (<c>DatabaseTestBase.NewContext()</c>), which this disposes.</param>
+    public DocRootFixture(TopoMojoDbContext db)
     {
         Directory.CreateDirectory(Root);
-        Db = new TopoMojoDbContextInMemory(
-            new DbContextOptionsBuilder<TopoMojoDbContextInMemory>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options
-        );
+        Db = db;
         Store = new WorkspaceStore(Db);
     }
 

@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Extensions;
 using TopoMojo.Api.Services;
+using TopoMojo.Api.Tests.Support;
 using Xunit;
 
 namespace TopoMojo.Api.Tests;
@@ -18,35 +19,29 @@ namespace TopoMojo.Api.Tests;
 /// API keys are 24 random bytes, base64 encoded with '+' and '/' mapped to '_'. Only the
 /// SHA-256 hash of the key is stored, and a key resolves by hashing what the caller presents.
 /// </summary>
-public sealed class UserApiKeyTests : IDisposable
+public sealed class UserApiKeyTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string UserId = "user1";
 
-    private readonly TopoMojoDbContextInMemory _db = new(
-        new DbContextOptionsBuilder<TopoMojoDbContextInMemory>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options
-    );
-
     private readonly MemoryCache _cache = new(new MemoryCacheOptions());
 
-    public UserApiKeyTests()
+    public override async ValueTask InitializeAsync()
     {
-        _db.Users.Add(new User { Id = UserId, Name = "User One" });
-        _db.SaveChanges();
+        await base.InitializeAsync();
+        await Seed(new User { Id = UserId, Name = "User One" });
     }
 
-    public void Dispose()
+    public override async ValueTask DisposeAsync()
     {
         _cache.Dispose();
-        _db.Dispose();
+        await base.DisposeAsync();
     }
 
     private UserService NewService() => new(
         NullLogger<WorkspaceService>.Instance,
         null,
         new CoreOptions(),
-        new UserStore(_db),
+        new UserStore(Db),
         _cache
     );
 
@@ -57,7 +52,7 @@ public sealed class UserApiKeyTests : IDisposable
 
         Assert.Matches("^[A-Za-z0-9_]{32}$", result.Value);
 
-        var stored = Assert.Single(_db.ApiKeys.Where(k => k.UserId == UserId));
+        var stored = Assert.Single(Db.ApiKeys.Where(k => k.UserId == UserId));
         Assert.Equal(result.Value.ToSha256(), stored.Hash);
         Assert.NotEqual(result.Value, stored.Hash);
         Assert.Equal("client", stored.Name);
@@ -83,7 +78,7 @@ public sealed class UserApiKeyTests : IDisposable
         const string legacy = "SqJGB3Q9KvnLaYBgbLghWbXMtvzikC_Q";
         const string storedHash = "247fb787035b022d7aab5079e2f7f70735928636ab138ec409a1df0894762af6";
 
-        _db.ApiKeys.Add(new ApiKey
+        Db.ApiKeys.Add(new ApiKey
         {
             Id = Guid.NewGuid().ToString("n"),
             UserId = UserId,
@@ -91,7 +86,7 @@ public sealed class UserApiKeyTests : IDisposable
             Hash = storedHash,
             WhenCreated = DateTimeOffset.UtcNow
         });
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var user = await NewService().ResolveApiKey(legacy);
 

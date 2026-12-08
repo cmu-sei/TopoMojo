@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using TopoMojo.Api.Controllers;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
+using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
@@ -20,16 +21,8 @@ namespace TopoMojo.Api.Tests;
 /// every form TopoMojo has made them: 32 hex digits, dashed (older versions and imports), and
 /// with a Core:Tenant prefix. Each form must find its owner.
 /// </summary>
-public sealed class TemplateSourceLookupTests : IDisposable
+public sealed class TemplateSourceLookupTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
-    private readonly TopoMojoDbContextInMemory _db = new(
-        new DbContextOptionsBuilder<TopoMojoDbContextInMemory>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .Options
-    );
-
-    public void Dispose() => _db.Dispose();
-
     // as WorkspaceService makes them
     private static string WorkspaceId(string tenant)
         => string.Concat(tenant, Guid.NewGuid().ToString("n").AsSpan(tenant.Length));
@@ -47,14 +40,14 @@ public sealed class TemplateSourceLookupTests : IDisposable
         string imported = string.Concat(tenant, Guid.NewGuid().ToString("d").AsSpan(tenant.Length));
         string dashedTemplate = Guid.NewGuid().ToString("d");
 
-        _db.Workspaces.AddRange(
+        Db.Workspaces.AddRange(
             new Workspace { Id = current, Name = "Current" },
             new Workspace { Id = dashed, Name = "Legacy" },
             new Workspace { Id = imported, Name = "Imported" });
-        _db.Templates.AddRange(
+        Db.Templates.AddRange(
             new Template { Id = template, Name = "Kali", WorkspaceId = current },
             new Template { Id = dashedTemplate, Name = "Old Kali", WorkspaceId = dashed });
-        await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        await Db.SaveChangesAsync(TestContext.Current.CancellationToken);
 
         var hypervisor = FakeHypervisor.With(
             // vSphere: the folder names the workspace; a localized disk also names its template
@@ -69,7 +62,7 @@ public sealed class TemplateSourceLookupTests : IDisposable
 
         var result = await TemplateSourcesSettingTests.Controller(
             new CoreOptions { EnableTemplateSources = true, Tenant = tenant },
-            hypervisor, new TemplateStore(_db), new WorkspaceStore(_db)).GetTemplateSources();
+            hypervisor, new TemplateStore(Db), new WorkspaceStore(Db)).GetTemplateSources();
 
         var report = Assert.IsType<TemplateSourceReport>(Assert.IsType<OkObjectResult>(result.Result).Value);
         Assert.Equal(

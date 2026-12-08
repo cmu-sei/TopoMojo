@@ -19,6 +19,21 @@
     <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Hosts TopoMojo.Api in-process over TestServer, so the tests drive the real Startup. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
+    <!-- Real PostgreSQL in Docker: the provider production runs, with the real migrations. -->
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.15.0" />
+    <PackageReference Include="NSubstitute" Version="6.0.0" />
+    <PackageReference Include="coverlet.MTP" Version="10.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The shared harness in Support/Shared (agent-docs/api-testing). -->
+    <Using Include="Crucible.Api.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\TopoMojo.Api\TopoMojo.Api.csproj" />
   </ItemGroup>
 </Project>
