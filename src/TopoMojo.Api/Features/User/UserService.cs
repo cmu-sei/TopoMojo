@@ -1,6 +1,7 @@
 // Copyright 2025 Carnegie Mellon University.
 // Released under a 3 Clause BSD-style license. See LICENSE.md in the project root.
 
+using System.Security.Cryptography;
 using AutoMapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -200,8 +201,7 @@ public class UserService
     public async Task<ApiKeyResult> CreateApiKey(string id, string subjectName)
     {
         var entity = await _store.Retrieve(id);
-        var buffer = new byte[24];
-        new Random().NextBytes(buffer);
+        var buffer = RandomNumberGenerator.GetBytes(24);
 
         string key = Convert.ToBase64String(buffer)
             .Replace('/', '_')
