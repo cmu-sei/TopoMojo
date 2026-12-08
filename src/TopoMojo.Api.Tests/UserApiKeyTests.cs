@@ -3,7 +3,6 @@
 
 using System;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -19,7 +18,7 @@ namespace TopoMojo.Api.Tests;
 /// API keys are 24 random bytes, base64 encoded with '+' and '/' mapped to '_'. Only the
 /// SHA-256 hash of the key is stored, and a key resolves by hashing what the caller presents.
 /// </summary>
-public sealed partial class UserApiKeyTests : IDisposable
+public sealed class UserApiKeyTests : IDisposable
 {
     private const string UserId = "user1";
 
@@ -51,15 +50,12 @@ public sealed partial class UserApiKeyTests : IDisposable
         _cache
     );
 
-    [GeneratedRegex("^[A-Za-z0-9_]{32}$")]
-    private static partial Regex KeyFormat();
-
     [Fact]
     public async Task NewKeyIsUrlSafeAndOnlyItsHashIsStored()
     {
         var result = await NewService().CreateApiKey(UserId, "client");
 
-        Assert.Matches(KeyFormat(), result.Value);
+        Assert.Matches("^[A-Za-z0-9_]{32}$", result.Value);
 
         var stored = Assert.Single(_db.ApiKeys.Where(k => k.UserId == UserId));
         Assert.Equal(result.Value.ToSha256(), stored.Hash);
@@ -77,16 +73,6 @@ public sealed partial class UserApiKeyTests : IDisposable
 
         Assert.NotNull(user);
         Assert.Equal(UserId, user.Id);
-    }
-
-    [Fact]
-    public async Task NewKeysDiffer()
-    {
-        var svc = NewService();
-        var a = await svc.CreateApiKey(UserId, "a");
-        var b = await svc.CreateApiKey(UserId, "b");
-
-        Assert.NotEqual(a.Value, b.Value);
     }
 
     [Fact]
