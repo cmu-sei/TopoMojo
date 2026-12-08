@@ -76,19 +76,19 @@ public sealed class UserApiKeyTests : IDisposable
     }
 
     [Fact]
-    public async Task KeyMadeByTheOldGeneratorStillResolves()
+    public async Task StoredLegacyKeyStillResolves()
     {
-        // how CreateApiKey made keys before it used RandomNumberGenerator
-        var buffer = new byte[24];
-        new Random().NextBytes(buffer);
-        string legacy = Convert.ToBase64String(buffer).Replace('/', '_').Replace('+', '_');
+        // a key and its stored hash as earlier versions wrote them, fixed so that a change to
+        // how presented keys are hashed or looked up fails this test instead of breaking keys
+        const string legacy = "SqJGB3Q9KvnLaYBgbLghWbXMtvzikC_Q";
+        const string storedHash = "247fb787035b022d7aab5079e2f7f70735928636ab138ec409a1df0894762af6";
 
         _db.ApiKeys.Add(new ApiKey
         {
             Id = Guid.NewGuid().ToString("n"),
             UserId = UserId,
             Name = "legacy",
-            Hash = legacy.ToSha256(),
+            Hash = storedHash,
             WhenCreated = DateTimeOffset.UtcNow
         });
         await _db.SaveChangesAsync(TestContext.Current.CancellationToken);
