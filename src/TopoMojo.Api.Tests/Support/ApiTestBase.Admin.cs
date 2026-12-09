@@ -17,7 +17,7 @@ public abstract partial class ApiTestBase
     /// A SignalR connection to <c>/hub</c> over a real WebSocket to this host's <c>TestServer</c>, sending
     /// this test's session header and <paramref name="headers"/> on the upgrade request.
     /// <paramref name="query"/> (for example <c>?access_token=&lt;ticket&gt;</c>) goes on the url, as the
-    /// browser client sends its ticket. Not started; dispose it with <c>await using</c>.
+    /// browser client sends its ticket. Not started; dispose it with <c>await using</c> (teardown disposes it too, and waits for the server to finish the disconnect).
     /// </summary>
     /// <remarks>
     /// WebSockets only, negotiation skipped: under long polling a hub call runs outside any request,
@@ -28,7 +28,7 @@ public abstract partial class ApiTestBase
     {
         var server = Factory.Server;
 
-        return new HubConnectionBuilder()
+        var connection = new HubConnectionBuilder()
             .WithUrl(new Uri(server.BaseAddress, "hub" + query), options =>
             {
                 options.Transports = HttpTransportType.WebSockets;
@@ -48,6 +48,24 @@ public abstract partial class ApiTestBase
                 };
             })
             .Build();
+
+        _hubConnections.Add(connection);
+
+        return connection;
+    }
+
+    private readonly System.Collections.Generic.List<HubConnection> _hubConnections = [];
+
+    /// <summary>
+    /// Closes this test's hub connections and waits for the server to finish every request of this test,
+    /// their disconnects included, so none runs after the test's database is released.
+    /// </summary>
+    private async Task CloseHubConnections()
+    {
+        foreach (var connection in _hubConnections)
+            await connection.DisposeAsync();
+
+        await Factory.SessionRequests.WhenClosed(SessionId, Ct);
     }
 
     /// <summary>A one-time ticket issued to <paramref name="actor"/> by <c>GET api/user/ticket</c>.</summary>

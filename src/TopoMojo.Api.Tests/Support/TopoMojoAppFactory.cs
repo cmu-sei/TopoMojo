@@ -69,6 +69,9 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
     /// <summary>The hypervisor every request of this host reaches. Assert on a key the test owns.</summary>
     public FakeHypervisor Hypervisor { get; }
 
+    /// <summary>The requests, hub connections included, each test has running on the server (see <see cref="SessionRequestRecorder"/>).</summary>
+    public SessionRequestRecorder SessionRequests { get; } = new();
+
     /// <summary>Answers every request the application makes over HTTP.</summary>
     public StubHttpMessageHandler OutboundHttp { get; } = new();
 
@@ -139,6 +142,8 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
 
             services.RemoveAll<IHypervisorService>();
             services.AddSingleton<IHypervisorService>(Hypervisor);
+
+            services.AddSingleton<IStartupFilter>(new SessionRequestCounter(SessionRequests));
 
             services.RemoveAll<IFileUploadMonitor>();
             services.AddSingleton<IFileUploadMonitor, TestFileUploadMonitor>();

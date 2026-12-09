@@ -193,6 +193,7 @@ public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFa
         foreach (var client in _extraClients)
             client.Dispose();
 
+        await CloseHubConnections();
         await base.DisposeAsync();
     }
 
