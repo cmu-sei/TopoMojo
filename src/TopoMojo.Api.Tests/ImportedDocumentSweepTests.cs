@@ -64,7 +64,8 @@ public sealed class ImportedDocumentSweepTests
         null,
         new FileUploadOptions { DocRoot = fixture.Root },
         new WorkspaceIsoService(
-            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions())
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions(),
+            new TemplateStore(fixture.Db), new GamespaceStore(fixture.Db))
     );
 
     [Theory]

@@ -2,6 +2,8 @@
 // Released under a 3 Clause BSD-style license. See LICENSE.md in the project root for license information.
 
 using TopoMojo.Api.Controllers;
+using TopoMojo.Api.Data;
+using TopoMojo.Api.Data.Abstractions;
 using TopoMojo.Hypervisor;
 
 namespace TopoMojo.Api.Services
@@ -13,12 +15,16 @@ namespace TopoMojo.Api.Services
     public class WorkspaceIsoService(
         ILogger<WorkspaceIsoService> logger,
         IHypervisorService pod,
-        FileUploadOptions fileUploadOptions
+        FileUploadOptions fileUploadOptions,
+        ITemplateStore templateStore,
+        IGamespaceStore gamespaceStore
     )
     {
         private readonly ILogger _logger = logger;
         private readonly IHypervisorService _pod = pod;
         private readonly FileUploadOptions _fileUploadOptions = fileUploadOptions;
+        private readonly ITemplateStore _templateStore = templateStore;
+        private readonly IGamespaceStore _gamespaceStore = gamespaceStore;
 
         /// <summary>
         /// Every ISO in the store that sits under a workspace-scoped folder, grouped by the scope
@@ -40,8 +46,8 @@ namespace TopoMojo.Api.Services
         }
 
         /// <summary>
-        /// Remove every ISO uploaded to a workspace. A failure on one file is logged and does not
-        /// stop the rest.
+        /// Remove every ISO uploaded to a workspace that nothing still uses. A failure on one file
+        /// is logged and does not stop the rest.
         /// </summary>
         /// <returns>The names of the ISOs that were removed.</returns>
         public async Task<string[]> DeleteAll(string workspaceId)
@@ -61,14 +67,64 @@ namespace TopoMojo.Api.Services
             return await Delete(workspaceId, files);
         }
 
+        /// <summary>
+        /// The files of a scope that nothing still uses. An ISO is in use while a template outside
+        /// the scope points at it (Link copies the parent's ISO, and Unlink keeps it) or an active
+        /// gamespace's workspace has a template that does. Skipped files are logged.
+        /// </summary>
+        public async Task<string[]> FindUnused(string scope, IEnumerable<string> files)
+        {
+            if (!IsScope(scope))
+                return [];
+
+            List<string> unused = [];
+
+            foreach (var file in files)
+            {
+                string path = $"{scope}/{file}";
+                Template[] templates;
+                Gamespace[] gamespaces;
+
+                try
+                {
+                    templates = (await _templateStore.FindByIso(path))
+                        .Where(t => !string.Equals(t.WorkspaceId, scope, StringComparison.OrdinalIgnoreCase))
+                        .ToArray();
+
+                    gamespaces = await _gamespaceStore.FindActiveByIso(path);
+                }
+                catch (Exception ex)
+                {
+                    // Can't tell whether it's in use, so keep it.
+                    _logger.LogWarning(ex, "Keeping ISO {path}: failed to check its usage", path);
+                    continue;
+                }
+
+                if (templates.Length > 0 || gamespaces.Length > 0)
+                {
+                    _logger.LogInformation(
+                        "Keeping ISO {path}: used by {templates} template(s) in other workspaces and {gamespaces} active gamespace(s)",
+                        path, templates.Length, gamespaces.Length
+                    );
+                    continue;
+                }
+
+                unused.Add(file);
+            }
+
+            return [.. unused];
+        }
+
+        /// <summary>
+        /// Remove the files of a scope that nothing still uses (see <see cref="FindUnused"/>).
+        /// A failure on one file is logged and does not stop the rest.
+        /// </summary>
+        /// <returns>The names of the ISOs that were removed.</returns>
         public async Task<string[]> Delete(string scope, IEnumerable<string> files)
         {
             List<string> removed = [];
 
-            if (!IsScope(scope))
-                return [];
-
-            foreach (var file in files)
+            foreach (var file in await FindUnused(scope, files))
             {
                 try
                 {

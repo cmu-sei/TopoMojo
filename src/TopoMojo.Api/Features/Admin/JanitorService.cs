@@ -331,7 +331,7 @@ namespace TopoMojo.Api.Services
             foreach (var (scope, files) in candidates.Where(x => !ids.Contains(x.Key)))
             {
                 var removed = options.DryRun
-                    ? files
+                    ? await _isoService.FindUnused(scope, files)
                     : await _isoService.Delete(scope, files);
 
                 if (removed.Length == 0)
