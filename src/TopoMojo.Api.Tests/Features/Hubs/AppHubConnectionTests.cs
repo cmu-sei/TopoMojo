@@ -26,7 +26,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     {
         var actor = await Actor().SeedAsync(Ct);
         string ticket = await TicketFor(actor);
-        await using var hub = HubConnectionFor($"?access_token={ticket}");
+        await using var hub = HubConnectionFor($"hub?access_token={ticket}");
 
         await hub.StartAsync(Ct);
 
@@ -36,7 +36,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     [Fact]
     public async Task A_connection_without_a_credential_is_refused()
     {
-        await using var hub = HubConnectionFor("");
+        await using var hub = HubConnectionFor("hub");
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => hub.StartAsync(Ct));
 
@@ -49,9 +49,9 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     {
         var actor = await Actor().SeedAsync(Ct);
         string ticket = await TicketFor(actor);
-        await using (var first = HubConnectionFor($"?access_token={ticket}"))
+        await using (var first = HubConnectionFor($"hub?access_token={ticket}"))
             await first.StartAsync(Ct);
-        await using var second = HubConnectionFor($"?access_token={ticket}");
+        await using var second = HubConnectionFor($"hub?access_token={ticket}");
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => second.StartAsync(Ct));
 
@@ -61,7 +61,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     [Fact]
     public async Task A_ticket_nobody_issued_is_refused()
     {
-        await using var hub = HubConnectionFor($"?access_token={TestData.NewId()}");
+        await using var hub = HubConnectionFor($"hub?access_token={TestData.NewId()}");
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => hub.StartAsync(Ct));
 
@@ -73,7 +73,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     public async Task A_bearer_token_opens_a_connection()
     {
         var actor = await Actor().SeedAsync(Ct);
-        await using var hub = HubConnectionFor("", (TestAuthHandler.UserHeader, actor.Id), (TestAuthHandler.NameHeader, actor.Name));
+        await using var hub = HubConnectionFor("hub", (TestAuthHandler.UserHeader, actor.Id), (TestAuthHandler.NameHeader, actor.Name));
 
         await hub.StartAsync(Ct);
 
@@ -87,7 +87,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
         var owner = await Actor().SeedAsync(Ct);
         var key = await Read<ApiKeyResult>(await Client(admin).PostAsync($"api/apikey/{owner.Id}", null, Ct));
-        await using var hub = HubConnectionFor("", ("x-api-key", key.Value));
+        await using var hub = HubConnectionFor("hub", ("x-api-key", key.Value));
 
         await hub.StartAsync(Ct);
 
@@ -104,7 +104,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
         var disabled = await Actor().WithRole(UserRole.Disabled).SeedAsync(Ct);
         string ticket = TestData.NewId();
         await SeedTicket(ticket, disabled);
-        await using var hub = HubConnectionFor($"?access_token={ticket}");
+        await using var hub = HubConnectionFor($"hub?access_token={ticket}");
 
         var error = await Assert.ThrowsAnyAsync<Exception>(() => hub.StartAsync(Ct));
 

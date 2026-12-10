@@ -20,6 +20,7 @@ using Microsoft.Extensions.Hosting;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using TopoMojo.Hypervisor;
+using Xunit.Sdk;
 
 namespace TopoMojo.Api.Tests.Support;
 
@@ -43,23 +44,25 @@ namespace TopoMojo.Api.Tests.Support;
 /// <para>
 /// Only these are not the application's own: JWT bearer token validation (<see cref="TestAuthHandler"/>
 /// is installed as the <c>Bearer</c> scheme's handler), the database registration
-/// (<see cref="TestDatabaseScope"/>: whatever any configuration source says, a request reaches only the
+/// (<c>AddTestDatabase</c>: whatever any configuration source says, a request reaches only the
 /// database of the test that sent it), the hypervisor (<see cref="FakeHypervisor"/>), the upload monitor
 /// (<see cref="TestFileUploadMonitor"/>), the hosted services (removed, so nothing runs on its own), and
-/// outbound HTTP (<see cref="OutboundHttp"/>). Every folder the application writes to is under a temporary
+/// outbound HTTP (<c>OutboundHttp</c>). The host's log lines go to the output of the test whose request
+/// wrote them. Every folder the application writes to is under a temporary
 /// directory per factory, so nothing is written into the source tree.
 /// </para>
 /// </remarks>
-public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
+public class TopoMojoAppFactory : CrucibleApiFactory<Program>
 {
-    private readonly System.Threading.Lock _creating = new();
-    private IHost _host;
-
-    public TopoMojoAppFactory() : this(HypervisorFlavor.VSphere)
+    /// <param name="diagnostics">
+    /// Where host log lines no test owns go. xunit passes it to the run-wide host; a per-class factory
+    /// has none, and writes those lines to the console.
+    /// </param>
+    public TopoMojoAppFactory(IMessageSink diagnostics = null) : this(HypervisorFlavor.VSphere, diagnostics)
     {
     }
 
-    protected TopoMojoAppFactory(HypervisorFlavor flavor)
+    protected TopoMojoAppFactory(HypervisorFlavor flavor, IMessageSink diagnostics = null) : base(diagnostics)
     {
         Hypervisor = new FakeHypervisor(flavor);
         Root = Path.Combine(Path.GetTempPath(), "topomojo-api-tests", Guid.NewGuid().ToString("n"));
@@ -68,12 +71,6 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
 
     /// <summary>The hypervisor every request of this host reaches. Assert on a key the test owns.</summary>
     public FakeHypervisor Hypervisor { get; }
-
-    /// <summary>The requests, hub connections included, each test has running on the server (see <see cref="SessionRequestRecorder"/>).</summary>
-    public SessionRequestRecorder SessionRequests { get; } = new();
-
-    /// <summary>Answers every request the application makes over HTTP.</summary>
-    public StubHttpMessageHandler OutboundHttp { get; } = new();
 
     /// <summary>The temporary directory every folder this host writes to lives under.</summary>
     public string Root { get; }
@@ -97,7 +94,7 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
     /// <summary>The configuration every host starts with.</summary>
     private Dictionary<string, string> BaseSettings() => new()
     {
-        // Only so AddTopoMojoData registers the Npgsql context pair that TestDatabaseScope replaces.
+        // Only so AddTopoMojoData registers the Npgsql context pair that AddTestDatabase replaces.
         ["Database:Provider"] = "PostgreSQL",
         ["Database:ConnectionString"] = "Host=unused.invalid;Database=unused",
         ["Pod:Url"] = "",
@@ -119,6 +116,8 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        base.ConfigureWebHost(builder);
+
         builder.UseEnvironment("Production");
         builder.UseWebRoot(WebRoot);
 
@@ -131,39 +130,26 @@ public class TopoMojoAppFactory : WebApplicationFactory<Program>, ITestHttpHost
 
         builder.ConfigureTestServices(services =>
         {
-            services.RemoveAll<IHostedService>();
+            // Program.CreateHostBuilder resolves no context at startup, so a context resolves only in a request.
+            services.AddTestDatabase<TopoMojoDbContext, TopoMojoDbContextPostgreSQL>();
 
-            services.PostConfigure<AuthenticationOptions>(options =>
-                options.SchemeMap[JwtBearerDefaults.AuthenticationScheme].HandlerType = typeof(TestAuthHandler));
-
-            // TestDatabaseScope reads the request's session header through it; the application registers none.
-            services.AddHttpContextAccessor();
-            TestDatabaseScope.ReplaceRegistration<TopoMojoDbContext, TopoMojoDbContextPostgreSQL>(services);
+            // The Bearer scheme gets the test handler; every TopoMojo policy names its schemes, and the API
+            // key, ticket and cookie schemes stay real beside it, as do the application's default schemes.
+            services.AddTestAuthentication(options =>
+            {
+                options.Schemes.Clear();
+                options.Schemes.Add(JwtBearerDefaults.AuthenticationScheme);
+                options.SetDefaultScheme = false;
+                // TopoMojo's user ids are strings; a test may seed one that is no Guid.
+                options.RequireGuidUser = false;
+            });
 
             services.RemoveAll<IHypervisorService>();
             services.AddSingleton<IHypervisorService>(Hypervisor);
 
-            services.AddSingleton<IStartupFilter>(new SessionRequestCounter(SessionRequests));
-
             services.RemoveAll<IFileUploadMonitor>();
             services.AddSingleton<IFileUploadMonitor, TestFileUploadMonitor>();
-
-            services.RemoveAll<IHttpClientFactory>();
-            services.AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(OutboundHttp));
         });
-    }
-
-    /// <summary>Builds the one host, under a lock, and hands it to every caller.</summary>
-    /// <remarks>
-    /// <c>WebApplicationFactory.StartServer</c> takes no lock, so two tests asking for their first client at
-    /// once would each build a host. Every way into the host goes through here.
-    /// </remarks>
-    protected override IHost CreateHost(IHostBuilder builder)
-    {
-        lock (_creating)
-        {
-            return _host ??= base.CreateHost(builder);
-        }
     }
 
     public override async System.Threading.Tasks.ValueTask DisposeAsync()

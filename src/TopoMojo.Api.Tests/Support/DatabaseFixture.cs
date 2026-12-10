@@ -32,7 +32,7 @@ public sealed class DatabaseFixture : IAsyncLifetime, ITestDatabaseSessionSource
     });
 
     /// <summary>The migrations applied to the template database every test database is cloned from.</summary>
-    public string[] AppliedMigrations => _database.AppliedMigrations;
+    public System.Collections.Generic.IReadOnlyList<string> AppliedMigrations => _database.AppliedMigrations;
 
     /// <summary>Nothing to do here: the container starts on the first request for a session.</summary>
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
@@ -42,7 +42,8 @@ public sealed class DatabaseFixture : IAsyncLifetime, ITestDatabaseSessionSource
     public ValueTask DisposeAsync() => _database.DisposeAsync();
 
     private static TopoMojoDbContextPostgreSQL CreateContext(
-        Action<DbContextOptionsBuilder<TopoMojoDbContextPostgreSQL>> configureProvider)
+        Action<DbContextOptionsBuilder<TopoMojoDbContextPostgreSQL>> configureProvider,
+        IServiceProvider services)
     {
         var builder = new DbContextOptionsBuilder<TopoMojoDbContextPostgreSQL>();
         configureProvider(builder);

@@ -12,7 +12,7 @@ namespace TopoMojo.Api.Tests.Support;
 /// Services are constructed by hand over <c>Db</c> or <c>NewContext()</c>.
 /// </summary>
 public abstract class DatabaseTestBase(DatabaseFixture fixture)
-    : Crucible.Api.Testing.DatabaseTestBase<TopoMojoDbContextPostgreSQL>(fixture)
+    : Crucible.Common.Testing.DatabaseTestBase<TopoMojoDbContextPostgreSQL>(fixture)
 {
     protected DatabaseFixture Fixture { get; } = fixture;
 

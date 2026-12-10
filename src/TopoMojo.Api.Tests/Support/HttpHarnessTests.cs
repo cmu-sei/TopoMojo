@@ -32,7 +32,7 @@ public class HttpHarnessTests(DatabaseFixture fixture, TopoMojoAppFactory factor
         using var scope = Factory.Services.CreateScope();
         var accessor = scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>();
         var request = new DefaultHttpContext();
-        request.Request.Headers[TestDatabaseScope.HeaderName] = SessionId;
+        request.Request.Headers[TestSessions.HeaderName] = SessionId;
         accessor.HttpContext = request;
 
         try

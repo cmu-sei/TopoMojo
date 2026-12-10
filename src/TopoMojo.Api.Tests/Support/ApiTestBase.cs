@@ -59,7 +59,7 @@ public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFa
     protected HttpClient NewClient(bool handleCookies = false)
     {
         var client = Factory.CreateClient(new WebApplicationFactoryClientOptions { HandleCookies = handleCookies });
-        client.DefaultRequestHeaders.Add(TestDatabaseScope.HeaderName, SessionId);
+        client.DefaultRequestHeaders.Add(TestSessions.HeaderName, SessionId);
         _extraClients.Add(client);
 
         return client;
@@ -193,7 +193,6 @@ public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFa
         foreach (var client in _extraClients)
             client.Dispose();
 
-        await CloseHubConnections();
         await base.DisposeAsync();
     }
 
