@@ -1,0 +1,386 @@
+// Copyright 2026 Carnegie Mellon University. All Rights Reserved.
+// Released under a 3 Clause BSD-style license. See LICENSE.md in the project root for license information.
+
+#nullable disable
+
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using Microsoft.EntityFrameworkCore;
+using System.Threading.Tasks;
+using TopoMojo.Api.Models;
+using TopoMojo.Api.Tests.Support;
+using TopoMojo.Hypervisor;
+using Xunit;
+
+namespace TopoMojo.Api.Tests.Features.Files;
+
+/// <summary>
+/// Which ISO paths a template save (<c>PUT api/template</c>), a challenge save (<c>PUT api/challenge/{id}</c>)
+/// and a VM change (<c>PUT api/vm/{id}/change</c>) accept, and what a deploy does with a stored path.
+/// </summary>
+public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) : ApiTestBase(fixture, factory)
+{
+    private const string Public = "00000000-0000-0000-0000-000000000000";
+
+    private static string[] MalformedPaths(string folder) =>
+    [
+        $"{folder}/../other/answers.iso",
+        $"[iso] {folder}/tools.iso",
+        $"/{folder}/tools.iso",
+        $"{folder}\\tools.iso",
+    ];
+
+    // Template save
+
+    private async Task<(Data.Workspace Workspace, Data.Template Template, TestActor Editor)> SeedTemplate(UserRole role = UserRole.User)
+    {
+        var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id);
+        await Seed(workspace, template);
+        var editor = await Actor().WithRole(role).WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        return (workspace, template, editor);
+    }
+
+    private Task<HttpResponseMessage> SaveTemplateIso(TestActor caller, Data.Template template, string iso) =>
+        Client(caller).PutAsync("api/template", Body(new ChangedTemplate { Id = template.Id, Name = template.Name, Iso = iso }), Ct);
+
+    private Task<string> StoredTemplateIso(string id) =>
+        ReadBack(db => db.Templates.Where(t => t.Id == id).Select(t => t.Iso).SingleAsync(Ct));
+
+    [Fact]
+    public async Task Template_save_accepts_an_iso_in_its_workspaces_folder()
+    {
+        var (workspace, template, editor) = await SeedTemplate();
+
+        await AssertStatus(HttpStatusCode.OK, await SaveTemplateIso(editor, template, $"{workspace.Id}/tools.iso"));
+
+        Assert.Equal($"{workspace.Id}/tools.iso", await StoredTemplateIso(template.Id));
+    }
+
+    [Fact]
+    public async Task Template_save_accepts_an_iso_in_the_public_folder()
+    {
+        var (_, template, editor) = await SeedTemplate();
+
+        await AssertStatus(HttpStatusCode.OK, await SaveTemplateIso(editor, template, $"{Public}/kali.iso"));
+
+        Assert.Equal($"{Public}/kali.iso", await StoredTemplateIso(template.Id));
+    }
+
+    [Fact]
+    public async Task Template_save_refuses_malformed_iso_paths()
+    {
+        var (workspace, template, editor) = await SeedTemplate();
+
+        foreach (string path in MalformedPaths(workspace.Id))
+            await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => SaveTemplateIso(editor, template, path));
+    }
+
+    [Fact]
+    public async Task Template_save_refuses_another_workspaces_folder_for_a_builder()
+    {
+        var (_, template, builder) = await SeedTemplate(UserRole.Builder);
+        string other = TestData.NewId();
+
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => SaveTemplateIso(builder, template, $"{other}/answers.iso"));
+    }
+
+    [Fact]
+    public async Task Template_save_accepts_any_iso_path_from_an_administrator()
+    {
+        var (_, template, _) = await SeedTemplate();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        string path = $"{TestData.NewId()}/../answers.iso";
+
+        await AssertStatus(HttpStatusCode.OK, await SaveTemplateIso(administrator, template, path));
+
+        Assert.Equal(path, await StoredTemplateIso(template.Id));
+    }
+
+    /// <summary>A path already stored (set by an administrator, or before the rule) doesn't block other edits.</summary>
+    [Fact]
+    public async Task Template_save_keeps_an_unchanged_stored_iso_path()
+    {
+        var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id);
+        template.Iso = $"{TestData.NewId()}/legacy.iso";
+        await Seed(workspace, template);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await SaveTemplateIso(editor, template, template.Iso));
+    }
+
+    // Challenge save
+
+    private static ChallengeSpec ChallengeWithIso(string file) =>
+        new()
+        {
+            Text = "Challenge text",
+            Variants = [new VariantSpec { Text = "v1", Iso = new IsoSpec { File = file, Targets = "kali" }, Sections = [TestData.Section(TestData.Question("a"))] }]
+        };
+
+    private async Task<(Data.Workspace Workspace, TestActor Editor)> SeedChallengeWorkspace(UserRole role = UserRole.User)
+    {
+        var workspace = TestData.Workspace();
+        await Seed(workspace);
+        var editor = await Actor().WithRole(role).WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        return (workspace, editor);
+    }
+
+    private Task<HttpResponseMessage> SaveChallengeIso(TestActor caller, Data.Workspace workspace, string file) =>
+        Client(caller).PutAsync($"api/challenge/{workspace.Id}", Body(ChallengeWithIso(file)), Ct);
+
+    private async Task<string> StoredChallengeIso(string workspaceId) =>
+        TestData.StoredChallenge(await ReadBack(db => db.Workspaces.SingleAsync(w => w.Id == workspaceId, Ct)))
+            .Variants.Single().Iso?.File;
+
+    [Fact]
+    public async Task Challenge_save_refuses_an_iso_in_another_workspaces_folder()
+    {
+        var (workspace, editor) = await SeedChallengeWorkspace();
+        string other = TestData.NewId();
+
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => SaveChallengeIso(editor, workspace, $"{other}/answers.iso"));
+    }
+
+    [Fact]
+    public async Task Challenge_save_refuses_malformed_iso_paths()
+    {
+        var (workspace, editor) = await SeedChallengeWorkspace();
+
+        foreach (string path in MalformedPaths(workspace.Id))
+            await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => SaveChallengeIso(editor, workspace, path));
+    }
+
+    [Fact]
+    public async Task Challenge_save_refuses_another_workspaces_folder_for_a_builder()
+    {
+        var (workspace, builder) = await SeedChallengeWorkspace(UserRole.Builder);
+
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => SaveChallengeIso(builder, workspace, $"{TestData.NewId()}/answers.iso"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Challenge_save_accepts_its_workspaces_folder_and_the_public_folder(bool isPublic)
+    {
+        var (workspace, editor) = await SeedChallengeWorkspace();
+        string path = isPublic ? $"{Public}/tools.iso" : $"{workspace.Id}/tools.iso";
+
+        await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(editor, workspace, path));
+
+        Assert.Equal(path, await StoredChallengeIso(workspace.Id));
+    }
+
+    [Fact]
+    public async Task Challenge_save_accepts_any_iso_path_from_an_administrator()
+    {
+        var (workspace, _) = await SeedChallengeWorkspace();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        string path = $"{TestData.NewId()}/answers.iso";
+
+        await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(administrator, workspace, path));
+
+        Assert.Equal(path, await StoredChallengeIso(workspace.Id));
+    }
+
+    [Fact]
+    public async Task Challenge_save_keeps_an_unchanged_stored_iso_path()
+    {
+        string legacy = $"{TestData.NewId()}/legacy.iso";
+        var workspace = TestData.Workspace(challenge: ChallengeWithIso(legacy));
+        await Seed(workspace);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(editor, workspace, legacy));
+    }
+
+    // VM change
+
+    /// <summary>
+    /// A gamespace whose workspace has a template <c>kali</c> (ISO <paramref name="templateIso"/>), its
+    /// deployed VM, and a player. The challenge mounts <paramref name="challengeIso"/> on <c>kali</c>.
+    /// </summary>
+    private async Task<(Data.Workspace Workspace, Data.Gamespace Gamespace, TopoMojo.Hypervisor.Vm Vm, TestActor Player)> SeedPlayedVm(
+        string templateIso = null,
+        string challengeIso = null,
+        UserRole role = UserRole.User)
+    {
+        var workspace = TestData.Workspace(challenge: challengeIso is null ? null : ChallengeWithIso(challengeIso));
+        var template = TestData.Template(workspace.Id, name: "kali");
+        template.Iso = templateIso;
+        var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
+        await Seed(workspace, template, gamespace);
+        var vm = Hypervisor.AddVm("kali", gamespace.Id);
+        var player = await Actor().WithRole(role).PlayerOn(gamespace.Id).SeedAsync(Ct);
+
+        return (workspace, gamespace, vm, player);
+    }
+
+    private Task<HttpResponseMessage> ChangeIso(TestActor caller, TopoMojo.Hypervisor.Vm vm, string iso) =>
+        Client(caller).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "iso", Value = iso }), Ct);
+
+    private string ChangedIso(TopoMojo.Hypervisor.Vm vm) =>
+        ((VmKeyValue)Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.ChangeConfiguration), vm.Id)).Args[1]).Value;
+
+    private async Task AssertIsoRefused(TestActor caller, TopoMojo.Hypervisor.Vm vm, string iso)
+    {
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => ChangeIso(caller, vm, iso));
+        Assert.Empty(Hypervisor.CallsTo(nameof(IHypervisorService.ChangeConfiguration), vm.Id));
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_an_iso_in_the_gamespaces_folder()
+    {
+        var (_, gamespace, vm, player) = await SeedPlayedVm();
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, $"{gamespace.Id}/tools.iso"));
+
+        Assert.Equal($"{gamespace.Id}/tools.iso", ChangedIso(vm));
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_an_iso_in_the_public_folder()
+    {
+        var (_, _, vm, player) = await SeedPlayedVm();
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, $"{Public}/kali.iso"));
+
+        Assert.Equal($"{Public}/kali.iso", ChangedIso(vm));
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_an_eject()
+    {
+        var (_, _, vm, player) = await SeedPlayedVm();
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, ""));
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_the_iso_its_template_deployed_with()
+    {
+        string workspaceIso = $"{TestData.NewId()}/template.iso";
+        var (_, _, vm, player) = await SeedPlayedVm(templateIso: workspaceIso);
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, workspaceIso));
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_the_challenge_iso_that_targets_it()
+    {
+        string challengeIso = $"{TestData.NewId()}/challenge.iso";
+        var (_, _, vm, player) = await SeedPlayedVm(challengeIso: challengeIso);
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, challengeIso));
+    }
+
+    /// <summary>The workspace folder can hold ISOs for hidden VMs and other variants, so a gamespace VM can't mount them.</summary>
+    [Fact]
+    public async Task Vm_change_refuses_another_iso_in_the_workspaces_folder_on_a_gamespace_vm()
+    {
+        var (workspace, _, vm, player) = await SeedPlayedVm();
+
+        await AssertIsoRefused(player, vm, $"{workspace.Id}/answers.iso");
+    }
+
+    [Fact]
+    public async Task Vm_change_refuses_malformed_iso_paths()
+    {
+        var (_, gamespace, vm, player) = await SeedPlayedVm();
+
+        foreach (string path in MalformedPaths(gamespace.Id))
+            await AssertIsoRefused(player, vm, path);
+    }
+
+    [Fact]
+    public async Task Vm_change_refuses_another_workspaces_folder_for_a_builder()
+    {
+        var (_, _, vm, builder) = await SeedPlayedVm(role: UserRole.Builder);
+
+        await AssertIsoRefused(builder, vm, $"{TestData.NewId()}/answers.iso");
+    }
+
+    [Fact]
+    public async Task Vm_change_accepts_any_iso_path_from_an_administrator()
+    {
+        var (workspace, _, vm, _) = await SeedPlayedVm();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(administrator, vm, $"{workspace.Id}/answers.iso"));
+    }
+
+    [Fact]
+    public async Task Vm_change_on_a_workspace_vm_accepts_the_workspaces_folder()
+    {
+        var workspace = TestData.Workspace();
+        await Seed(workspace);
+        var vm = Hypervisor.AddVm("kali", workspace.Id);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await ChangeIso(editor, vm, $"{workspace.Id}/tools.iso"));
+    }
+
+    // Deploy
+
+    private async Task<VmTemplate> StartAndReadDeployedKali(Data.Gamespace gamespace)
+    {
+        var manager = await Actor().PlayerOn(gamespace.Id, TopoMojo.Permission.Manager).SeedAsync(Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/start", null, Ct));
+
+        var deploy = Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.Deploy), gamespace.Id));
+
+        return ((DeploymentContext)deploy.Args[0]).Templates.Single(t => t.Name == "kali");
+    }
+
+    private async Task<Data.Gamespace> SeedUnstartedGamespace(string templateIso)
+    {
+        var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id, name: "kali");
+        template.Iso = templateIso;
+        var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId(), started: false);
+        await Seed(workspace, template, gamespace);
+
+        return gamespace;
+    }
+
+    [Fact]
+    public async Task Gamespace_deploy_mounts_a_stored_iso_in_another_workspaces_folder()
+    {
+        string iso = $"{TestData.NewId()}/legacy.iso";
+        var gamespace = await SeedUnstartedGamespace(iso);
+
+        var kali = await StartAndReadDeployedKali(gamespace);
+
+        Assert.Equal(iso, kali.Iso);
+    }
+
+    [Fact]
+    public async Task Gamespace_deploy_mounts_no_iso_for_a_stored_path_with_a_parent_segment()
+    {
+        var gamespace = await SeedUnstartedGamespace($"{TestData.NewId()}/../vms/disk.vmdk");
+
+        var kali = await StartAndReadDeployedKali(gamespace);
+
+        Assert.True(string.IsNullOrEmpty(kali.Iso));
+    }
+
+    [Fact]
+    public async Task Workspace_vm_deploy_mounts_no_iso_for_a_stored_path_with_a_parent_segment()
+    {
+        var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id, name: "kali");
+        template.Iso = $"{workspace.Id}/../vms/disk.vmdk";
+        await Seed(workspace, template);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await Client(editor).PostAsync($"api/vm-template/{template.Id}", null, Ct));
+
+        var deploy = Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.Deploy), workspace.Id));
+        Assert.True(string.IsNullOrEmpty(((VmTemplate)deploy.Args[0]).Iso));
+    }
+}

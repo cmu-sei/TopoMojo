@@ -227,9 +227,23 @@ namespace TopoMojo.Api.Services
             return tu.ToString();
         }
 
-        public async Task<Template> Update(ChangedTemplate template)
+        /// <summary>
+        /// Update a template. Unless <paramref name="sudo"/>, a changed ISO path must be in the template's
+        /// workspace folder or the public folder.
+        /// </summary>
+        public async Task<Template> Update(ChangedTemplate template, bool sudo = false)
         {
             var entity = await _store.Retrieve(template.Id);
+
+            if (
+                !sudo &&
+                template.Iso.NotEmpty() &&
+                template.Iso != entity.Iso &&
+                !IsoPathRule.IsInFolder(template.Iso, entity.WorkspaceId)
+            )
+            {
+                throw new ActionForbidden();
+            }
 
             Mapper.Map<ChangedTemplate, Data.Template>(template, entity);
 
@@ -465,10 +479,41 @@ namespace TopoMojo.Api.Services
                 ?? Guid.Empty.ToString()
             ;
 
-            return Mapper.Map<ConvergedTemplate>(entity)
+            var converged = Mapper.Map<ConvergedTemplate>(entity);
+
+            converged.Iso = CheckDeployIso(Logger, converged.Iso, entity.WorkspaceId, entity.Name, isolationTag);
+
+            return converged
                 .ToVirtualTemplate(isolationTag, _pod.GuestSettingSeparators)
                 .SetHostAffinity(entity.Workspace?.HostAffinity ?? false)
             ;
+        }
+
+        /// <summary>
+        /// The ISO path to mount at deploy. A stored path outside <paramref name="workspaceId"/>'s folder and
+        /// the public folder still deploys, with a warning; a path with a <c>..</c> segment is not mounted.
+        /// </summary>
+        internal static string CheckDeployIso(ILogger logger, string iso, string workspaceId, string vmName, string isolationTag)
+        {
+            if (string.IsNullOrEmpty(iso))
+                return iso;
+
+            if (IsoPathRule.HasParentSegment(iso))
+            {
+                logger.LogWarning(
+                    "vm {vmName}#{isolationTag} has ISO path {iso} with a parent segment; deploying it with no ISO",
+                    vmName, isolationTag, iso);
+                return "";
+            }
+
+            if (!IsoPathRule.IsInFolder(iso, workspaceId))
+            {
+                logger.LogWarning(
+                    "vm {vmName}#{isolationTag} has ISO path {iso} outside its workspace's ISO folder and the public folder",
+                    vmName, isolationTag, iso);
+            }
+
+            return iso;
         }
 
         public async Task<Dictionary<string, string>> ResolveKeys(string[] keys)

@@ -93,7 +93,7 @@ public class TemplateController(
             () => templateService.CanEdit(model.Id, Actor.Id).Result
         )) return Forbid();
 
-        var result = await templateService.Update(model);
+        var result = await templateService.Update(model, Actor.IsAdmin);
 
         SendBroadcast(result, "updated");
 

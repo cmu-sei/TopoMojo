@@ -385,7 +385,7 @@ namespace TopoMojo.Api.Controllers
                 () => workspaceService.CanEdit(id, Actor.Id).Result
             )) return Forbid();
 
-            await workspaceService.UpdateChallenge(id, model);
+            await workspaceService.UpdateChallenge(id, model, Actor.IsAdmin);
 
             // TODO: broadcast updated
 

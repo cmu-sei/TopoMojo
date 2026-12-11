@@ -1,0 +1,77 @@
+// Copyright 2026 Carnegie Mellon University. All Rights Reserved.
+// Released under a 3 Clause BSD-style license. See LICENSE.md in the project root for license information.
+
+using System.Linq;
+using Microsoft.Extensions.Logging;
+using TopoMojo.Api.Extensions;
+using TopoMojo.Api.Services;
+using Xunit;
+
+namespace TopoMojo.Api.Tests;
+
+public sealed class IsoPathRuleTests
+{
+    private const string WorkspaceId = "11111111111111111111111111111111";
+    private const string OtherId = "22222222222222222222222222222222";
+
+    [Theory]
+    [InlineData(WorkspaceId + "/tools.iso")]
+    [InlineData(WorkspaceId + "/sub/tools.iso")]
+    [InlineData("00000000-0000-0000-0000-000000000000/public.iso")]
+    [InlineData("00000000000000000000000000000000/public.iso")]
+    [InlineData("11111111-1111-1111-1111-111111111111/dashed.iso")]
+    public void IsInFolder_accepts_the_folder_and_the_public_folder(string path)
+    {
+        Assert.True(IsoPathRule.IsInFolder(path, WorkspaceId));
+    }
+
+    [Theory]
+    [InlineData(OtherId + "/answers.iso")]
+    [InlineData(WorkspaceId + "/../" + OtherId + "/answers.iso")]
+    [InlineData(WorkspaceId + "/ .. /answers.iso")]
+    [InlineData("../" + OtherId + "/answers.iso")]
+    [InlineData("[iso] " + WorkspaceId + "/tools.iso")]
+    [InlineData("/" + WorkspaceId + "/tools.iso")]
+    [InlineData(WorkspaceId + "\\tools.iso")]
+    [InlineData("tools.iso")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void IsInFolder_refuses_other_folders_and_malformed_paths(string path)
+    {
+        Assert.False(IsoPathRule.IsInFolder(path, WorkspaceId));
+    }
+
+    [Fact]
+    public void Deploy_keeps_a_path_outside_the_folders_and_warns()
+    {
+        var logger = new RecordingLogger();
+
+        string iso = TemplateService.CheckDeployIso(logger, $"{OtherId}/answers.iso", WorkspaceId, "vm", WorkspaceId);
+
+        Assert.Equal($"{OtherId}/answers.iso", iso);
+        Assert.Contains($"{OtherId}/answers.iso", Assert.Single(logger.At(LogLevel.Warning)).Message);
+    }
+
+    [Fact]
+    public void Deploy_drops_a_path_with_a_parent_segment_and_warns()
+    {
+        var logger = new RecordingLogger();
+
+        string iso = TemplateService.CheckDeployIso(logger, $"{WorkspaceId}/../{OtherId}/answers.iso", WorkspaceId, "vm", WorkspaceId);
+
+        Assert.Equal("", iso);
+        Assert.Single(logger.At(LogLevel.Warning));
+    }
+
+    [Theory]
+    [InlineData(WorkspaceId + "/tools.iso")]
+    [InlineData("00000000-0000-0000-0000-000000000000/public.iso")]
+    [InlineData("")]
+    public void Deploy_keeps_a_path_in_the_folders_without_a_warning(string path)
+    {
+        var logger = new RecordingLogger();
+
+        Assert.Equal(path, TemplateService.CheckDeployIso(logger, path, WorkspaceId, "vm", WorkspaceId));
+        Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+}

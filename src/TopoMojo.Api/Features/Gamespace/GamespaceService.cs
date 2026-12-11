@@ -474,6 +474,43 @@ namespace TopoMojo.Api.Services
             return result;
         }
 
+        /// <summary>
+        /// The ISO path a VM was deployed with: its template's ISO, or the challenge ISO when the challenge
+        /// targets it. Null when there is none or the VM matches no template.
+        /// </summary>
+        public async Task<string> DeployedIso(string vmName)
+        {
+            string tag = vmName.Tag();
+
+            var gamespace = await _store.Load(tag);
+
+            if (gamespace is not null)
+            {
+                var template = gamespace.FindTemplate(vmName);
+
+                if (template is null)
+                    return null;
+
+                if (template.Iso.NotEmpty())
+                    return template.Iso;
+
+                var spec = JsonSerializer.Deserialize<ChallengeSpec>(gamespace.Challenge ?? "{}", JsonOptions);
+
+                bool targeted = (spec.Challenge?.Iso?.Targets ?? "")
+                    .ToLower()
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(template.DeployedName().ToLower());
+
+                return targeted ? spec.Challenge.Iso.File : null;
+            }
+
+            var workspace = await _workspaceStore.Load(tag);
+
+            return workspace?.Templates
+                .FirstOrDefault(t => t.Name == vmName.Untagged())
+                ?.Iso;
+        }
+
         private async Task Deploy(TopoMojo.Api.Data.Gamespace gamespace, bool sudo = false)
         {
             var tasks = new List<Task<Vm>>();
@@ -505,6 +542,8 @@ namespace TopoMojo.Api.Services
                 // apply challenge iso
                 if (string.IsNullOrEmpty(template.Iso) && isoTargets.Contains(template.Name.ToLower()))
                     template.Iso = $"{spec.Challenge.Iso.File}";
+
+                template.Iso = TemplateService.CheckDeployIso(Logger, template.Iso, gamespace.WorkspaceId, template.Name, gamespace.Id);
 
                 // expand replicas
                 int replicas = template.Replicas < 0

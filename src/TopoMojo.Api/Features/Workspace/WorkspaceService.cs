@@ -258,9 +258,21 @@ namespace TopoMojo.Api.Services
             ;
         }
 
-        public async Task UpdateChallenge(string id, ChallengeSpec spec)
+        /// <summary>
+        /// Update a workspace's challenge. Unless <paramref name="sudo"/>, a new ISO path must be in the
+        /// workspace's folder or the public folder.
+        /// </summary>
+        public async Task UpdateChallenge(string id, ChallengeSpec spec, bool sudo = false)
         {
             var entity = await _store.Retrieve(id);
+
+            if (!sudo)
+            {
+                var stored = IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(entity.Challenge ?? "{}", JsonOptions));
+
+                if (IsoFiles(spec).Except(stored).Any(file => !IsoPathRule.IsInFolder(file, id)))
+                    throw new ActionForbidden();
+            }
 
             foreach (var variant in spec.Variants)
             {
@@ -278,6 +290,14 @@ namespace TopoMojo.Api.Services
 
             entity.Challenge = JsonSerializer.Serialize(spec, JsonOptions);
             await _store.Update(entity);
+        }
+
+        private static string[] IsoFiles(ChallengeSpec spec)
+        {
+            return [.. (spec?.Variants ?? [])
+                .Select(v => v.Iso?.File)
+                .Append(spec?.Challenge?.Iso?.File)
+                .Where(f => f.NotEmpty())];
         }
 
         /// <summary>

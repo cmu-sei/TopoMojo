@@ -237,24 +237,20 @@ public class TemplateControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         Assert.Equal(("blue", false, workspace.Id, template.Detail), (stored.Audience, stored.IsPublished, stored.WorkspaceId, stored.Detail));
     }
 
-    /// <summary>A worker may point a template at an ISO path in any workspace's folder; the path is not checked.</summary>
     [Fact]
-    public async Task Update_stores_an_iso_path_in_another_workspaces_folder()
+    public async Task Update_refuses_an_iso_path_in_another_workspaces_folder()
     {
         var (workspace, template) = await SeedWorkspaceTemplate();
         var other = TestData.Workspace();
         await Seed(other);
         var worker = await Editor(workspace);
 
-        var response = await Client(worker).PutAsync("api/template", Body(new ChangedTemplate
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => Client(worker).PutAsync("api/template", Body(new ChangedTemplate
         {
             Id = template.Id,
             Name = template.Name,
             Iso = $"{other.Id}/private.iso"
-        }), Ct);
-
-        await AssertStatus(HttpStatusCode.OK, response);
-        Assert.Equal($"{other.Id}/private.iso", (await Stored(template.Id)).Iso);
+        }), Ct));
     }
 
     [Fact]

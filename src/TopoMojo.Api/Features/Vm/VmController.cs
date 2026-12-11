@@ -23,6 +23,7 @@ public class VmController(
     ILogger<AdminController> logger,
     IHubContext<AppHub, IHubEvent> hub,
     TemplateService templateService,
+    GamespaceService gamespaceService,
     UserService userService,
     IHypervisorService podService,
     CoreOptions options
@@ -148,6 +149,17 @@ public class VmController(
         if (!AuthorizeAny(
             () => CanManageVm(id, Actor).Result
         )) return Forbid();
+
+        // an iso must be in the vm's own folder or the public folder, or be the one it was deployed with
+        if (
+            change.Key == "iso" &&
+            change.Value.NotEmpty() &&
+            Actor.IsAdmin.Equals(false) &&
+            (await IsAllowedVmIso(id, change.Value)).Equals(false)
+        )
+        {
+            throw new ActionForbidden();
+        }
 
         // need elevated privileges to change vm to special nets
         if (
@@ -441,6 +453,25 @@ public class VmController(
         return op.Type == VmOperationType.Delete
             ? await CanDeleteVm(op.Id, Actor.Id)
             : await CanManageVm(op.Id, Actor);
+    }
+
+    private async Task<bool> IsAllowedVmIso(string id, string iso)
+    {
+        string name = id.Contains(AppConstants.TagDelimiter)
+            ? id
+            : (await podService.Load(id))?.Name;
+
+        if (name is null)
+            return false;
+
+        if (IsoPathRule.IsInFolder(iso, name.Tag()))
+            return true;
+
+        string deployed = await gamespaceService.DeployedIso(name);
+
+        return deployed.NotEmpty()
+            && IsoPathRule.HasParentSegment(deployed).Equals(false)
+            && iso == deployed;
     }
 
     private async Task<string> GetVmIsolationTag(string id)

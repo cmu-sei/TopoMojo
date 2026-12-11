@@ -186,19 +186,19 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
         Assert.False((bool)SingleCall(nameof(IHypervisorService.ChangeConfiguration), vm.Id).Args[2]);
     }
 
-    /// <summary>The API passes a player's ISO path to the hypervisor without checking whose folder it is in.</summary>
     [Fact]
-    public async Task Reconfigure_passes_a_players_iso_path_in_another_workspaces_folder_to_the_hypervisor()
+    public async Task Reconfigure_refuses_a_players_iso_path_in_another_workspaces_folder()
     {
         var (_, vm, player) = await SeedPlayedVm();
         var other = TestData.Workspace();
         await Seed(other);
         string iso = $"{other.Id}/answers.iso";
 
-        var response = await Client(player).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "iso", Value = iso }), Ct);
-
-        await AssertStatus(HttpStatusCode.OK, response);
-        Assert.Equal(iso, ((VmKeyValue)SingleCall(nameof(IHypervisorService.ChangeConfiguration), vm.Id).Args[1]).Value);
+        await AssertRefused(
+            HttpStatusCode.BadRequest,
+            "ActionForbidden",
+            () => Client(player).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "iso", Value = iso }), Ct));
+        Assert.Empty(Hypervisor.CallsTo(nameof(IHypervisorService.ChangeConfiguration), vm.Id));
     }
 
     // Answer
