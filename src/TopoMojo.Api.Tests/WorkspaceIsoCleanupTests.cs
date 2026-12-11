@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
@@ -44,6 +45,7 @@ public sealed class WorkspaceIsoCleanupTests
         fixture.Store,
         null,
         NullHypervisor.Create(),
+        new MemoryCache(new MemoryCacheOptions()),
         NullLogger<WorkspaceService>.Instance,
         DocRootFixture.Mapper,
         new CoreOptions { DocPath = fixture.Root },

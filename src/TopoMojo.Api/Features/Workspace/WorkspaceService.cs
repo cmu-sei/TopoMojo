@@ -4,6 +4,7 @@
 using System.Text.Json;
 using AutoMapper;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using TopoMojo.Api.Data.Abstractions;
 using TopoMojo.Api.Exceptions;
 using TopoMojo.Api.Extensions;
@@ -16,6 +17,7 @@ namespace TopoMojo.Api.Services
         IWorkspaceStore workspaceStore,
         IGamespaceStore gamespaceStore,
         IHypervisorService podService,
+        IMemoryCache localCache,
         ILogger<WorkspaceService> logger,
         IMapper mapper,
         CoreOptions options,
@@ -25,6 +27,9 @@ namespace TopoMojo.Api.Services
         private readonly IWorkspaceStore _store = workspaceStore;
         private readonly IGamespaceStore _gamespaceStore = gamespaceStore;
         private readonly IHypervisorService _pod = podService;
+        private readonly IMemoryCache _cache = localCache;
+        private const string CapacityCacheKey = "hypervisor:capacity";
+        private static readonly SemaphoreSlim CapacityLock = new(1, 1);
         private readonly WorkspaceIsoService _isoService = isoService;
 
         /// <summary>
@@ -456,6 +461,90 @@ namespace TopoMojo.Api.Services
                 LaunchCount = workspace.LaunchCount,
                 ActiveGamespaceCount = activeGameCount
             };
+        }
+
+        /// <summary>
+        /// Estimate how many more gamespaces of a workspace the hypervisor has room for.
+        /// Hypervisor figures are cached for Core:CapacityCacheSeconds so a busy
+        /// facilitator page does not query the hypervisor on every load.
+        /// </summary>
+        /// <param name="id">Workspace Id</param>
+        /// <param name="request"></param>
+        /// <param name="includeNodes">Admin view: include per-host and cluster-wide figures</param>
+        /// <returns></returns>
+        public async Task<WorkspaceCapacity> GetCapacity(string id, WorkspaceCapacityRequest request, bool includeNodes)
+        {
+            var workspace = await _store.LoadWithParents(id);
+
+            var spec = string.IsNullOrEmpty(workspace.Challenge)
+                ? new ChallengeSpec()
+                : JsonSerializer.Deserialize<ChallengeSpec>(workspace.Challenge, JsonOptions);
+
+            var demand = CapacityCalculator.Demand(
+                Mapper.Map<ConvergedTemplate[]>(workspace.Templates),
+                request.Players,
+                CoreOptions.ReplicaLimit,
+                spec.Variants.Count
+            );
+
+            var capacity = await GetHypervisorCapacity();
+
+            var result = CapacityCalculator.Fit(
+                demand,
+                capacity,
+                request.Count,
+                CoreOptions.CapacityHeadroomPercent,
+                workspace.HostAffinity
+            );
+
+            result.WorkspaceId = id;
+
+            if (includeNodes)
+            {
+                result.Nodes = capacity.Nodes;
+            }
+            else
+            {
+                CapacityCalculator.WithoutClusterTotals(result);
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Current hypervisor figures, cached for Core:CapacityCacheSeconds. Concurrent
+        /// callers share one read, and a failed or partial read is not cached.
+        /// </summary>
+        /// <returns></returns>
+        public async Task<HypervisorCapacity> GetHypervisorCapacity()
+        {
+            if (_cache.TryGetValue(CapacityCacheKey, out HypervisorCapacity cached))
+                return cached;
+
+            await CapacityLock.WaitAsync();
+
+            try
+            {
+                // another caller may have filled the cache while this one waited
+                if (_cache.TryGetValue(CapacityCacheKey, out cached))
+                    return cached;
+
+                var capacity = await _pod.GetCapacity();
+
+                if (!capacity.Partial)
+                {
+                    _cache.Set(
+                        CapacityCacheKey,
+                        capacity,
+                        TimeSpan.FromSeconds(Math.Max(CoreOptions.CapacityCacheSeconds, 1)));
+                }
+
+                return capacity;
+            }
+            finally
+            {
+                CapacityLock.Release();
+            }
         }
 
         /// <summary>

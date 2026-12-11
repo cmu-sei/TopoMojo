@@ -299,6 +299,87 @@ namespace TopoMojo.Hypervisor.vSphere
             return await ctx.Host.Change(ctx.Vm.Id, change);
         }
 
+        public async Task<HypervisorCapacity> GetCapacity()
+        {
+            var reads = _hostCache.Values
+                .Select(async host =>
+                {
+                    try
+                    {
+                        return await host.GetCapacity();
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Capacity read failed for {host}", host.Name);
+                        return Unreachable(host.Name);
+                    }
+                })
+                .ToArray();
+
+            var results = await Task.WhenAll(reads);
+
+            if (results.Length == 0 || results.All(x => x.Partial))
+                throw new InvalidOperationException("No vSphere host returned capacity.");
+
+            return Combine(results);
+        }
+
+        /// <summary>
+        /// Stands in for a client that could not be read: one host that is listed but not
+        /// available, so it shows in the admin view and holds no free memory.
+        /// </summary>
+        internal static HypervisorCapacity Unreachable(string host) => new()
+        {
+            Provider = "vsphere",
+            AsOf = DateTimeOffset.UtcNow,
+            Partial = true,
+            Nodes = [new HypervisorCapacityNode { Id = host, Name = host, Group = host, Available = false }],
+            Groups = [new HypervisorCapacityGroup { Id = host, Name = host }]
+        };
+
+        /// <summary>
+        /// Merges the snapshots of every client. Each cluster or standalone host is its own
+        /// placement group, because Deploy sends a whole gamespace to one client.
+        /// </summary>
+        internal static HypervisorCapacity Combine(HypervisorCapacity[] results)
+        {
+            var groups = results
+                .SelectMany(x => x.Groups)
+                .GroupBy(x => x.Id)
+                .Select(g => g.First())
+                .OrderBy(x => x.Id)
+                .ToArray();
+
+            return new HypervisorCapacity
+            {
+                Provider = "vsphere",
+                AsOf = results.Min(x => x.AsOf),
+                Partial = results.Any(x => x.Partial),
+                // a host range can reach the same cluster through more than one client, so
+                // hosts, clusters and datastores are counted once by id, never by name
+                Nodes = results
+                    .SelectMany(x => x.Nodes)
+                    .GroupBy(x => x.Id)
+                    .Select(g => g.First())
+                    .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Id)
+                    .ToArray(),
+                Groups = groups,
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = CapacityPlacement.Node,
+                Storage = results
+                    .SelectMany(x => x.Storage)
+                    .GroupBy(x => x.Id)
+                    .Select(g => g.First())
+                    .OrderBy(x => x.Name)
+                    .ThenBy(x => x.Node)
+                    .ToArray(),
+                PoolMemoryFreeMb = groups.Length > 0 && groups.All(x => x.PoolMemoryFreeMb.HasValue)
+                    ? groups.Sum(x => x.PoolMemoryFreeMb.Value)
+                    : null
+            };
+        }
+
         public async Task<Vm[]> Find(string term)
         {
             await Task.Delay(0);

@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Swashbuckle.AspNetCore.Annotations;
 using TopoMojo.Api.Extensions;
+using TopoMojo.Hypervisor;
 
 namespace TopoMojo.Api.Models
 {
@@ -117,5 +118,91 @@ namespace TopoMojo.Api.Models
         public int ActiveGamespaceCount { get; set; }
         public int LaunchCount { get; set; }
         public DateTimeOffset LastActivity { get; set; }
+    }
+
+    public class WorkspaceCapacityRequest
+    {
+        public const int MaxCount = 1000;
+        public const int MaxPlayers = 1000;
+
+        /// <summary>
+        /// Number of gamespaces the facilitator intends to launch.
+        /// </summary>
+        public int Count { get; set; } = 1;
+
+        /// <summary>
+        /// Players per gamespace. Only matters for templates whose replicas follow the
+        /// player count.
+        /// </summary>
+        public int Players { get; set; } = 1;
+    }
+
+    public class WorkspaceCapacity
+    {
+        public string WorkspaceId { get; set; }
+        public string Provider { get; set; }
+        public DateTimeOffset AsOf { get; set; }
+        public int Requested { get; set; }
+
+        /// <summary>
+        /// Additional gamespaces that fit in free memory after headroom. Null when the
+        /// workspace has no templates, so nothing limits it.
+        /// </summary>
+        public int? Fits { get; set; }
+        public bool Sufficient { get; set; }
+
+        /// <summary>
+        /// True when a template's size depends on a challenge macro that is only resolved at
+        /// launch, so no fit is reported. Fits is null and Sufficient is true.
+        /// </summary>
+        public bool EstimateUnknown { get; set; }
+
+        /// <summary>
+        /// What caps the fit when fewer gamespaces fit than were requested: "memory" when
+        /// host memory does, "pool" when a resource pool limit does. Null when everything
+        /// requested fits.
+        /// </summary>
+        public string LimitedBy { get; set; }
+        public int HeadroomPercent { get; set; }
+
+        /// <summary>
+        /// How the hypervisor places this workspace's vms: "spread" when each vm can go to
+        /// any node of the cluster or host a gamespace is sent to, "node" when a gamespace
+        /// has to fit whole on one node.
+        /// </summary>
+        public string Placement { get; set; }
+        public WorkspaceDemand PerInstance { get; set; }
+        /// <summary>
+        /// Cluster-wide memory and cpu figures. Admins only; null for everyone else, who get
+        /// the fit without the size of the hypervisor behind it.
+        /// </summary>
+        public long? MemoryFreeMb { get; set; }
+        public long? MemoryTotalMb { get; set; }
+        public int? CpuCores { get; set; }
+        public double? CpuUsagePercent { get; set; }
+
+        /// <summary>
+        /// Per-host figures. Admins only; empty for everyone else.
+        /// </summary>
+        public HypervisorCapacityNode[] Nodes { get; set; } = [];
+    }
+
+    public class WorkspaceDemand
+    {
+        public int VmCount { get; set; }
+        public long MemoryMb { get; set; }
+        public int Vcpu { get; set; }
+
+        /// <summary>
+        /// A template's ram could not be read because it holds a challenge macro.
+        /// </summary>
+        [JsonIgnore]
+        public bool MemoryUnknown { get; set; }
+
+        /// <summary>
+        /// Memory of each vm, replicas expanded. Used to pack vms onto nodes.
+        /// </summary>
+        [JsonIgnore]
+        public long[] VmMemoryMb { get; set; } = [];
     }
 }
