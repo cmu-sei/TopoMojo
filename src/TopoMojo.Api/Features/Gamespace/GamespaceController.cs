@@ -400,6 +400,42 @@ public class GamespaceController(
     }
 
     /// <summary>
+    /// Get a one-time ticket for a gamespace's player.
+    /// </summary>
+    /// <remarks>
+    /// For integrations that send a player's browser to TopoMojo, such as to a vm console or the
+    /// launchpoint. The ticket signs in as the player whose subject is subjectId, which must be one of the
+    /// gamespace's players, or without one as its manager-player. Refused once the gamespace has ended.
+    /// Creates nothing. Administrators only.
+    /// </remarks>
+    /// <param name="id">Gamespace Id</param>
+    /// <param name="subjectId">Subject Id of one of the gamespace's players (optional)</param>
+    /// <param name="ct">CancellationToken</param>
+    /// <returns></returns>
+    [HttpPost("api/gamespace/{id}/ticket")]
+    [SwaggerOperation(OperationId = "GetGamespacePlayerTicket")]
+    [Authorize]
+    public async Task<ActionResult<OneTimeTicketResult>> GetPlayerTicket([FromRoute] string id, [FromQuery] string subjectId, CancellationToken ct)
+    {
+        if (!AuthorizeAny(
+            () => Actor.IsAdmin
+        )) return Forbid();
+
+        var player = await gamespaceService.FindTicketPlayer(id, subjectId);
+
+        string token = Guid.NewGuid().ToString("n");
+
+        await distributedCache.SetStringAsync(
+            $"{TicketAuthentication.TicketCachePrefix}{token}",
+            $"{player.SubjectId}#{player.SubjectName}",
+            _cacheOpts,
+            ct
+        );
+
+        return Ok(new OneTimeTicketResult { Ticket = token });
+    }
+
+    /// <summary>
     /// Remove a player from a gamespace.
     /// </summary>
     /// <param name="id">Gamespace Id</param>

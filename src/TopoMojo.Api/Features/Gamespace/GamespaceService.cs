@@ -1160,6 +1160,29 @@ namespace TopoMojo.Api.Services
             return await _store.CanManage(id, actorId);
         }
 
+        /// <summary>
+        /// The player a ticket for gamespace <paramref name="id"/> signs in as: the player whose subject is
+        /// <paramref name="subjectId"/>, or without one the manager-player (or the only player).
+        /// </summary>
+        public async Task<RegistrationPlayer> FindTicketPlayer(string id, string subjectId)
+        {
+            var gamespace = await _store.Load(id) ?? throw new ResourceNotFound();
+
+            if (gamespace.HasEnded || gamespace.IsExpired)
+                throw new GamespaceIsExpired();
+
+            var players = gamespace.Players;
+
+            var player = subjectId.NotEmpty()
+                ? players.FirstOrDefault(p => p.SubjectId == subjectId)
+                : players.FirstOrDefault(p => p.Permission == Permission.Manager)
+                    ?? (players.Count == 1 ? players.Single() : null);
+
+            return player is null
+                ? throw new ResourceNotFound()
+                : new RegistrationPlayer { SubjectId = player.SubjectId, SubjectName = player.SubjectName };
+        }
+
         public async Task<bool> CanInteract(string id, string actorId)
         {
             return await _store.CanInteract(id, actorId);
