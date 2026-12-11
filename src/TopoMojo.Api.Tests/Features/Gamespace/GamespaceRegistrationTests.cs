@@ -256,7 +256,7 @@ public class GamespaceRegistrationTests(DatabaseFixture fixture, TopoMojoAppFact
     public async Task Register_makes_the_first_named_player_a_manager_and_the_rest_players()
     {
         var workspace = await SeedWorkspace();
-        var caller = await Actor().SeedAsync(Ct);
+        var caller = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
         string first = TestData.NewId();
         string second = TestData.NewId();
 
@@ -270,34 +270,110 @@ public class GamespaceRegistrationTests(DatabaseFixture fixture, TopoMojoAppFact
         Assert.Equal(2, stored.PlayerCount);
     }
 
-    /// <summary>The launch ticket of a registration naming a player signs in as that player.</summary>
     [Fact]
-    public async Task Register_naming_another_user_mints_a_ticket_that_signs_in_as_that_user()
+    public async Task Register_naming_another_user_is_refused_for_a_non_administrator()
     {
         var workspace = await SeedWorkspace();
-        var (_, unrelated) = await SeedGamespace();
         var caller = await Actor().SeedAsync(Ct);
-        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
-        var state = await Register(caller, TestData.Registration(workspace.Id, TestData.RegistrationPlayer(administrator.Id)));
+        var other = await Actor().SeedAsync(Ct);
 
-        var response = await NewClient().GetAsync($"api/gamespace/{unrelated.Id}?access_token={LaunchTicket(state)}", Ct);
-
-        Assert.Equal(unrelated.Id, (await Read<GameState>(response)).Id);
+        await AssertForbidden(() => Client(caller).PostAsync(
+            "api/gamespace", Body(TestData.Registration(workspace.Id, TestData.RegistrationPlayer(other.Id))), Ct));
     }
 
-    /// <summary>A registration naming a player who holds an active gamespace there returns that gamespace.</summary>
     [Fact]
-    public async Task Register_naming_another_player_returns_that_players_active_gamespace()
+    public async Task Register_naming_a_player_with_an_active_gamespace_is_refused_for_a_non_administrator()
     {
         var workspace = await SeedWorkspace();
-        var victim = await Actor().SeedAsync(Ct);
-        var theirs = TestData.Gamespace(workspace, managerId: victim.Id);
-        await Seed(theirs);
+        var player = await Actor().SeedAsync(Ct);
+        await Seed(TestData.Gamespace(workspace, managerId: player.Id));
         var caller = await Actor().SeedAsync(Ct);
 
-        var state = await Register(caller, TestData.Registration(workspace.Id, TestData.RegistrationPlayer(victim.Id)));
+        await AssertForbidden(() => Client(caller).PostAsync(
+            "api/gamespace", Body(TestData.Registration(workspace.Id, TestData.RegistrationPlayer(player.Id))), Ct));
+    }
 
-        Assert.Equal((theirs.Id, victim.Id), (state.Id, state.ManagerId));
+    [Theory]
+    [InlineData(UserRole.Observer)]
+    [InlineData(UserRole.Creator)]
+    [InlineData(UserRole.Builder)]
+    public async Task Register_naming_another_user_is_refused_for_a_role_below_administrator(UserRole role)
+    {
+        var workspace = await SeedWorkspace();
+        var caller = await Actor().WithRole(role).SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(caller).PostAsync(
+            "api/gamespace", Body(TestData.Registration(workspace.Id, TestData.RegistrationPlayer(TestData.NewId()))), Ct));
+    }
+
+    [Fact]
+    public async Task Register_naming_another_user_is_refused_for_a_service_account_that_is_not_an_administrator()
+    {
+        var workspace = await SeedWorkspace();
+        string clientId = $"client-{TestData.Short()}";
+        await Actor().AsServiceAccount(clientId).SeedAsync(Ct);
+
+        await AssertForbidden(() => TokenClient($"client_id={clientId}").PostAsync(
+            "api/gamespace", Body(TestData.Registration(workspace.Id, TestData.RegistrationPlayer(TestData.NewId()))), Ct));
+    }
+
+    /// <summary>Every named player is checked, not only the first.</summary>
+    [Fact]
+    public async Task Register_naming_the_caller_and_another_user_is_refused_for_a_non_administrator()
+    {
+        var workspace = await SeedWorkspace();
+        var caller = await Actor().SeedAsync(Ct);
+        var registration = TestData.Registration(
+            workspace.Id, TestData.RegistrationPlayer(caller.Id), TestData.RegistrationPlayer(TestData.NewId()));
+
+        await AssertForbidden(() => Client(caller).PostAsync("api/gamespace", Body(registration), Ct));
+    }
+
+    [Fact]
+    public async Task Register_naming_only_the_caller_is_allowed()
+    {
+        var workspace = await SeedWorkspace();
+        var caller = await Actor().SeedAsync(Ct);
+
+        var state = await Register(caller, TestData.Registration(workspace.Id, TestData.RegistrationPlayer(caller.Id, caller.Name)));
+
+        var stored = await StoredWithPlayers(state.Id);
+        Assert.Equal([caller.Id], stored.Players.Select(p => p.SubjectId));
+    }
+
+    /// <summary>
+    /// The launch ticket of an administrator's registration signs in as the first named player: it loads a
+    /// gamespace only that player plays.
+    /// </summary>
+    [Fact]
+    public async Task Register_by_an_administrator_naming_others_mints_a_ticket_for_the_first_named_player()
+    {
+        var workspace = await SeedWorkspace();
+        var (_, firstPlayersOwn) = await SeedGamespace();
+        var first = await Actor().PlayerOn(firstPlayersOwn.Id).SeedAsync(Ct);
+        var second = await Actor().SeedAsync(Ct);
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var state = await Register(administrator, TestData.Registration(
+            workspace.Id, TestData.RegistrationPlayer(first.Id), TestData.RegistrationPlayer(second.Id)));
+
+        var response = await NewClient().GetAsync($"api/gamespace/{firstPlayersOwn.Id}?access_token={LaunchTicket(state)}", Ct);
+        Assert.Equal(firstPlayersOwn.Id, (await Read<GameState>(response)).Id);
+    }
+
+    /// <summary>A team registered again by an administrator gets back the active gamespace its player holds.</summary>
+    [Fact]
+    public async Task Register_by_an_administrator_naming_a_player_returns_that_players_active_gamespace()
+    {
+        var workspace = await SeedWorkspace();
+        var player = await Actor().SeedAsync(Ct);
+        var theirs = TestData.Gamespace(workspace, managerId: player.Id);
+        await Seed(theirs);
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var state = await Register(administrator, TestData.Registration(workspace.Id, TestData.RegistrationPlayer(player.Id)));
+
+        Assert.Equal((theirs.Id, player.Id), (state.Id, state.ManagerId));
     }
 
     [Fact]

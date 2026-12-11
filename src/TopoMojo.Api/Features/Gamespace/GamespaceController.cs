@@ -136,6 +136,10 @@ public class GamespaceController(
             () => gamespaceService.HasValidUserScope(model.ResourceId, Actor.Scope, Actor.Id).Result
         )) return Forbid();
 
+        // Only an administrator registers a gamespace for players other than itself.
+        if (!Actor.IsAdmin && (model.Players ?? []).Any(p => p.SubjectId != Actor.Id))
+            return Forbid();
+
         if (string.IsNullOrEmpty(model.GraderUrl))
         {
             model.GraderUrl = string.Format(
