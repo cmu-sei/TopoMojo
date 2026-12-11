@@ -148,7 +148,11 @@ namespace TopoMojo.Api.Data
             return results;
         }
 
-        public async Task<Workspace> Clone(string id, string tenantId)
+        /// <summary>
+        /// Copies a workspace and its templates. The source's members join the copy as editors at most,
+        /// <paramref name="managerId"/> is its manager, and the copy has no invite code.
+        /// </summary>
+        public async Task<Workspace> Clone(string id, string tenantId, string managerId, string managerName)
         {
             var entity = await base.List()
                 .AsNoTracking()
@@ -174,8 +178,25 @@ namespace TopoMojo.Api.Data
                     entity.Id.AsSpan(0, entity.Id.Length - tenantId.Length)
                 );
 
+            entity.ShareCode = null;
+
             foreach (var worker in entity.Workers)
+            {
                 worker.WorkspaceId = entity.Id;
+
+                if (worker.Permission == Permission.Manager)
+                    worker.Permission = Permission.Editor;
+            }
+
+            var manager = entity.Workers.FirstOrDefault(w => w.SubjectId == managerId);
+
+            if (manager is null)
+            {
+                manager = new Worker { WorkspaceId = entity.Id, SubjectId = managerId, SubjectName = managerName };
+                entity.Workers.Add(manager);
+            }
+
+            manager.Permission = Permission.Manager;
 
             foreach (Template template in entity.Templates)
             {

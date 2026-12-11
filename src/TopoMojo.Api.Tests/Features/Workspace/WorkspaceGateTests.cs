@@ -170,13 +170,13 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
             () => Client(unregistered).PostAsync("api/workspace", Body(new NewWorkspace { Name = "Mine" }), Ct));
     }
 
-    // W4 POST api/workspace/{id}/clone: IsCreator, or under the workspace limit; nothing about the source.
+    // W4 POST api/workspace/{id}/clone: CanEdit(id), then IsCreator or under the workspace limit.
 
     [Fact]
     public async Task Clone_is_allowed_for_a_user_under_the_workspace_limit()
     {
         var source = await SeedWorkspace();
-        var user = await Actor().WithWorkspaceLimit(1).SeedAsync(Ct);
+        var user = await Actor().WithWorkspaceLimit(1).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(user).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
@@ -187,7 +187,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
     public async Task Clone_is_allowed_for_a_creator_with_no_workspace_limit()
     {
         var source = await SeedWorkspace();
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var response = await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct);
 
@@ -203,20 +203,59 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         await AssertForbidden(() => Client(user).PostAsync($"api/workspace/{source.Id}/clone", null, Ct), source.Id);
     }
 
-    /// <summary>
-    /// A user under the workspace limit, who holds no worker row on the source, clones it and reads its
-    /// challenge spec, answers included, in the response.
-    /// </summary>
     [Fact]
-    public async Task Clone_returns_the_challenge_of_a_workspace_the_caller_cannot_load()
+    public async Task Clone_is_forbidden_for_a_user_under_the_workspace_limit_who_cannot_edit_the_source()
     {
         var source = TestData.Workspace(challenge: TestData.Challenge(TestData.Question("hunter2")));
         await Seed(source);
         var stranger = await Actor().WithWorkspaceLimit(1).SeedAsync(Ct);
 
-        var clone = await Read<Models.Workspace>(await Client(stranger).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
+        await AssertForbidden(() => Client(stranger).PostAsync($"api/workspace/{source.Id}/clone", null, Ct), source.Id);
+    }
 
-        Assert.Contains("hunter2", clone.Challenge);
+    [Fact]
+    public async Task Clone_is_forbidden_for_a_creator_who_cannot_edit_the_source()
+    {
+        var source = await SeedWorkspace();
+        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct), source.Id);
+    }
+
+    [Fact]
+    public async Task Clone_is_forbidden_for_an_editor_with_no_workspace_limit_who_is_not_a_creator()
+    {
+        var source = await SeedWorkspace();
+        var editor = await Actor().WithWorkspaceLimit(0).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(editor).PostAsync($"api/workspace/{source.Id}/clone", null, Ct), source.Id);
+    }
+
+    [Fact]
+    public async Task Clone_is_forbidden_for_an_editor_at_the_workspace_limit()
+    {
+        var source = await SeedWorkspace();
+        var managed = await SeedWorkspace();
+        var editor = await Actor()
+            .WithWorkspaceLimit(1)
+            .WorkerOn(source.Id, Permission.Editor)
+            .WorkerOn(managed.Id, Permission.Manager)
+            .SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(editor).PostAsync($"api/workspace/{source.Id}/clone", null, Ct), source.Id);
+    }
+
+    [Fact]
+    public async Task Clone_is_allowed_for_an_administrator_who_is_not_a_member()
+    {
+        var source = await SeedWorkspace();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var clone = await Read<Models.Workspace>(await Client(administrator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
+
+        Assert.Equal(
+            Permission.Manager,
+            await ReadBack(db => db.Workers.Where(w => w.WorkspaceId == clone.Id && w.SubjectId == administrator.Id).Select(w => w.Permission).SingleAsync(Ct)));
     }
 
     // W5 PUT api/workspace: CanEdit(model.Id).

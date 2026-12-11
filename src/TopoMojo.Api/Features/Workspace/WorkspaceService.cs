@@ -189,10 +189,10 @@ namespace TopoMojo.Api.Services
             return Mapper.Map<Workspace>(workspace);
         }
 
-        public async Task<Workspace> Clone(string id)
+        public async Task<Workspace> Clone(string id, User actor)
         {
             return Mapper.Map<Workspace>(
-                await _store.Clone(id, CoreOptions.Tenant)
+                await _store.Clone(id, CoreOptions.Tenant, actor.Id, actor.Name)
             );
         }
 

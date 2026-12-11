@@ -262,7 +262,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
     public async Task Clone_names_the_copy_with_the_next_version()
     {
         var source = await SeedWorkspace(name: "Lab v2");
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
@@ -273,7 +273,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
     public async Task Clone_appends_CLONE_to_a_name_with_no_version()
     {
         var source = await SeedWorkspace(name: "Lab");
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
@@ -286,7 +286,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
         var source = await SeedWorkspace(name: "Lab v1");
         var template = TestData.Template(source.Id, name: "kali v1", published: true);
         await Seed(template);
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
@@ -305,7 +305,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
         var source = await SeedWorkspace();
         var linked = TestData.Template(source.Id, linked: true, parentId: parent.Id);
         await Seed(linked);
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
@@ -314,28 +314,59 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
     }
 
     [Fact]
-    public async Task Clone_copies_the_source_workers_and_not_the_caller()
+    public async Task Clone_copies_the_source_members_as_editors_and_makes_the_caller_its_only_manager()
     {
         var source = await SeedWorkspace();
         var manager = await Worker(source.Id, Permission.Manager);
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var editor = await Worker(source.Id, Permission.Editor);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
-        var worker = Assert.Single((await Stored(clone.Id)).Workers);
-        Assert.Equal((manager.Id, Permission.Manager), (worker.SubjectId, worker.Permission));
+        Assert.Equal(
+            new[] { (creator.Id, Permission.Manager), (editor.Id, Permission.Editor), (manager.Id, Permission.Editor) }.OrderBy(w => w.Item1),
+            (await Stored(clone.Id)).Workers.Select(w => (w.SubjectId, w.Permission)).OrderBy(w => w.SubjectId));
     }
 
-    /// <summary>A clone made under the workspace limit adds no manager row for the caller, so it does not count toward the limit.</summary>
     [Fact]
-    public async Task Clone_under_the_workspace_limit_leaves_the_callers_managed_count_at_zero()
+    public async Task Clone_leaves_the_source_members_unchanged()
     {
         var source = await SeedWorkspace();
-        var user = await Actor().WithWorkspaceLimit(1).SeedAsync(Ct);
+        var manager = await Worker(source.Id, Permission.Manager);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
+
+        Assert.Equal(
+            new[] { (creator.Id, Permission.Editor), (manager.Id, Permission.Manager) }.OrderBy(w => w.Item1),
+            (await Stored(source.Id)).Workers.Select(w => (w.SubjectId, w.Permission)).OrderBy(w => w.SubjectId));
+    }
+
+    /// <summary>The caller manages the clone, so it counts toward the caller's workspace limit.</summary>
+    [Fact]
+    public async Task Clone_under_the_workspace_limit_counts_toward_the_callers_managed_workspaces()
+    {
+        var source = await SeedWorkspace();
+        var user = await Actor().WithWorkspaceLimit(1).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         await AssertStatus(HttpStatusCode.OK, await Client(user).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 
-        Assert.Equal(0, await ReadBack(db => db.Workers.CountAsync(w => w.SubjectId == user.Id, Ct)));
+        Assert.Equal(1, await ReadBack(db => db.Workers.CountAsync(w => w.SubjectId == user.Id && w.Permission == Permission.Manager, Ct)));
+    }
+
+    [Fact]
+    public async Task Clone_has_no_invite_code_and_the_source_code_still_enlists()
+    {
+        var source = TestData.Workspace();
+        source.ShareCode = TestData.NewId();
+        await Seed(source);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
+        var joiner = await Actor().SeedAsync(Ct);
+
+        var clone = await Read<Models.Workspace>(await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
+        var summary = await Read<WorkspaceSummary>(await Client(joiner).PostAsync($"api/worker/{source.ShareCode}", null, Ct));
+
+        Assert.Equal((null, source.Id), ((await Stored(clone.Id)).ShareCode, summary.Id));
     }
 
     /// <summary>Cloning a workspace whose name fills the column is answered with a 500 and nothing is stored.</summary>
@@ -343,7 +374,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
     public async Task Clone_answers_a_name_that_fills_the_column_with_a_server_error()
     {
         var source = await SeedWorkspace(name: new string('n', NameColumnLength));
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         await AssertRefused(
             HttpStatusCode.InternalServerError, "Error", () => Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
@@ -354,7 +385,7 @@ public class WorkspaceControllerTests(DatabaseFixture fixture, TopoMojoAppFactor
     {
         var source = await SeedWorkspace();
         await Seed(TestData.Template(source.Id));
-        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var creator = await Actor().WithRole(UserRole.Creator).WorkerOn(source.Id, Permission.Editor).SeedAsync(Ct);
 
         await AssertStatus(HttpStatusCode.OK, await Client(creator).PostAsync($"api/workspace/{source.Id}/clone", null, Ct));
 

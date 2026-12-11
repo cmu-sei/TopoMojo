@@ -107,12 +107,16 @@ namespace TopoMojo.Api.Controllers
         public async Task<ActionResult<Workspace>> CloneWorkspace([FromRoute] string id)
         {
             if (!AuthorizeAny(
+                () => workspaceService.CanEdit(id, Actor.Id).Result
+            )) return Forbid();
+
+            if (!AuthorizeAny(
                 () => Actor.IsCreator,
                 () => workspaceService.CheckWorkspaceLimit(Actor.Id).Result
             )) return Forbid();
 
             return Ok(
-                await workspaceService.Clone(id)
+                await workspaceService.Clone(id, Actor)
             );
         }
 
