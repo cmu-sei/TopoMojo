@@ -7,6 +7,7 @@ using System.IO;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
+using TopoMojo.Api.Models;
 using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using TopoMojo.Hypervisor.Exceptions;
@@ -76,6 +77,34 @@ public class DatastoreUploadTests(DatabaseFixture fixture, DatastoreUploadFactor
             "api/file/upload", UploadForm("tools.iso", Content, groupKey: workspace.Id, size: Content.Length), Ct), workspace.Id);
 
         Assert.Empty(FilesUnder(StagingDir(workspace.Id, viewer)));
+    }
+
+    [Fact]
+    public async Task Upload_to_the_public_folder_is_refused_for_a_caller_who_is_not_an_administrator()
+    {
+        var (_, editor) = await SeedEditor();
+        string publicKey = System.Guid.Empty.ToString();
+
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(editor).PostAsync(
+            "api/file/upload", UploadForm("tools.iso", Content, size: Content.Length), Ct));
+
+        Assert.Empty(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), publicKey));
+        Assert.Empty(FilesUnder(StagingDir(publicKey, editor)));
+    }
+
+    [Fact]
+    public async Task Upload_to_the_public_folder_is_handed_to_the_datastore_for_an_administrator()
+    {
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        string publicKey = System.Guid.Empty.ToString();
+        string file = $"tools-{TestData.Short()}.iso";
+
+        var response = await Client(admin).PostAsync(
+            "api/file/upload", UploadForm(file, Content, size: Content.Length), Ct);
+
+        await AssertStatus(HttpStatusCode.OK, response);
+        var upload = Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), file));
+        Assert.Equal($"[topomojo] iso/{publicKey}/{file}", upload.Args[0]);
     }
 
     /// <summary>A datastore failure is answered with a 500 whose message is hidden, and the staged file is removed.</summary>

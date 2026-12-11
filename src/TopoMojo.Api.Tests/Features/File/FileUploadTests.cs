@@ -92,31 +92,90 @@ public class FileUploadTests(DatabaseFixture fixture, TopoMojoAppFactory factory
         Assert.Equal(["tools.iso"], FilesUnder(IsoDir(workspace.Id)));
     }
 
-    /// <summary>An upload with no group key goes to the public ISO area, for any authenticated caller.</summary>
     [Fact]
-    public async Task Upload_without_a_group_key_stores_the_iso_in_the_public_area_for_a_caller_with_no_membership()
+    public async Task Upload_without_a_group_key_is_refused_for_a_caller_who_is_not_an_administrator()
     {
         var caller = await Actor().SeedAsync(Ct);
         string file = UniqueIso();
 
-        var response = await Client(caller).PostAsync("api/file/upload", UploadForm(file, Content, size: Content.Length), Ct);
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(caller).PostAsync(
+            "api/file/upload", UploadForm(file, Content, size: Content.Length), Ct));
+
+        Assert.False(IoFile.Exists(Path.Combine(IsoDir(PublicIsoKey), file)));
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData("00000000000000000000000000000000")]
+    public async Task Upload_with_the_empty_group_key_is_refused_for_a_caller_who_is_not_an_administrator(string groupKey)
+    {
+        var caller = await Actor().SeedAsync(Ct);
+        string file = UniqueIso();
+
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(caller).PostAsync(
+            "api/file/upload", UploadForm(file, Content, groupKey: groupKey, size: Content.Length), Ct));
+
+        Assert.False(IoFile.Exists(Path.Combine(IsoDir(PublicIsoKey), file)));
+        Assert.False(IoFile.Exists(Path.Combine(IsoDir(groupKey), file)));
+    }
+
+    [Theory]
+    [InlineData(UserRole.Creator)]
+    [InlineData(UserRole.Builder)]
+    [InlineData(UserRole.Observer)]
+    public async Task Upload_to_the_public_folder_is_refused_for_a_role_below_administrator(UserRole role)
+    {
+        var caller = await Actor().WithRole(role).SeedAsync(Ct);
+        string file = UniqueIso();
+
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(caller).PostAsync(
+            "api/file/upload", UploadForm(file, Content, groupKey: PublicIsoKey, size: Content.Length), Ct));
+
+        Assert.False(IoFile.Exists(Path.Combine(IsoDir(PublicIsoKey), file)));
+    }
+
+    [Fact]
+    public async Task Upload_to_the_public_folder_is_refused_for_an_editor_of_a_workspace()
+    {
+        var workspace = await SeedWorkspace();
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+        string file = UniqueIso();
+
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(editor).PostAsync(
+            "api/file/upload", UploadForm(file, Content, groupKey: PublicIsoKey, size: Content.Length), Ct));
+
+        Assert.False(IoFile.Exists(Path.Combine(IsoDir(PublicIsoKey), file)));
+    }
+
+    [Fact]
+    public async Task A_refused_upload_leaves_an_existing_public_iso_unchanged()
+    {
+        var caller = await Actor().SeedAsync(Ct);
+        string file = UniqueIso();
+        Directory.CreateDirectory(IsoDir(PublicIsoKey));
+        string path = Path.Combine(IsoDir(PublicIsoKey), file);
+        byte[] original = Encoding.ASCII.GetBytes("original public iso");
+        IoFile.WriteAllBytes(path, original);
+
+        await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(caller).PostAsync(
+            "api/file/upload", UploadForm(file, Content, size: Content.Length), Ct));
+
+        Assert.Equal(original, IoFile.ReadAllBytes(path));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task Upload_to_the_public_folder_is_allowed_to_an_administrator(string groupKey)
+    {
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        string file = UniqueIso();
+
+        var response = await Client(admin).PostAsync(
+            "api/file/upload", UploadForm(file, Content, groupKey: groupKey, size: Content.Length), Ct);
 
         await AssertStatus(HttpStatusCode.OK, response);
         Assert.Equal(Content, IoFile.ReadAllBytes(Path.Combine(IsoDir(PublicIsoKey), file)));
-    }
-
-    // Same case as Upload_without_a_group_key_stores_the_iso_in_the_public_area_for_a_caller_with_no_membership.
-    [Fact]
-    public async Task Upload_with_the_empty_group_key_stores_the_iso_in_the_public_area_for_a_caller_with_no_membership()
-    {
-        var caller = await Actor().SeedAsync(Ct);
-        string file = UniqueIso();
-
-        var response = await Client(caller).PostAsync(
-            "api/file/upload", UploadForm(file, Content, groupKey: PublicIsoKey, size: Content.Length), Ct);
-
-        await AssertStatus(HttpStatusCode.OK, response);
-        Assert.True(IoFile.Exists(Path.Combine(IsoDir(PublicIsoKey), file)));
     }
 
     // Behaviour
