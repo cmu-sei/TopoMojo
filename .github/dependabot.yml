@@ -23,6 +23,11 @@ updates:
     # Wait before taking new releases: hijacked versions are usually caught and pulled within days.
     cooldown:
       default-days: 5
+    ignore:
+      # .NET majors move by hand with the TargetFramework, global.json and the
+      # .NET-versioned NuGet packages (ignored in the nuget entry below).
+      - dependency-name: "dotnet/*"
+        update-types: [version-update:semver-major]
 
   # The API's NuGet dependencies.
   - package-ecosystem: nuget
@@ -46,6 +51,24 @@ updates:
         versions: [">= 15.0.0"]
       - dependency-name: MediatR
         versions: [">= 13.0.0"]
+      # Packages versioned with .NET move by hand with the TargetFramework and the
+      # Dockerfile's dotnet images (ignored in the docker entry above).
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Microsoft.VisualStudio.Web.CodeGeneration*"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: [version-update:semver-major]
+      - dependency-name: "System.Security.Cryptography.Pkcs"
+        update-types: [version-update:semver-major]
+      - dependency-name: "System.Text.Json"
+        update-types: [version-update:semver-major]
+      - dependency-name: "dotnet-ef"
+        update-types: [version-update:semver-major]
 
   # NSwag, used by the client package build (src/TopoMojo.Api.Client/package.json).
   - package-ecosystem: npm
