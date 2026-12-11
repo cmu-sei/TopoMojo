@@ -315,7 +315,7 @@ public class UserService
             return query.Where
             (
                 p =>
-                    (p.Role == UserRole.Creator && (p.LastIdpAssignedRole == null || !!greaterThanCreatorRoles.Contains(p.LastIdpAssignedRole.Value))) ||
+                    (p.Role == UserRole.Creator && (p.LastIdpAssignedRole == null || !greaterThanCreatorRoles.Contains(p.LastIdpAssignedRole.Value))) ||
                     (p.LastIdpAssignedRole == UserRole.Creator && !greaterThanCreatorRoles.Contains(p.Role))
             );
         }
@@ -339,7 +339,7 @@ public class UserService
             return query.Where
             (
                 p =>
-                    (p.Role == UserRole.Builder && (p.LastIdpAssignedRole == null || !!greaterThanBuilderRoles.Contains(p.LastIdpAssignedRole.Value))) ||
+                    (p.Role == UserRole.Builder && (p.LastIdpAssignedRole == null || !greaterThanBuilderRoles.Contains(p.LastIdpAssignedRole.Value))) ||
                     (p.LastIdpAssignedRole == UserRole.Builder && !greaterThanBuilderRoles.Contains(p.Role))
             );
         }

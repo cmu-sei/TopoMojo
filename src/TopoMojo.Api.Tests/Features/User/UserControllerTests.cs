@@ -104,9 +104,9 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         Assert.Equal(["Observer"], names);
     }
 
-    /// <summary>The creator filter leaves out a creator whose identity-provider role is Builder.</summary>
+    /// <summary>The role filters list by effective role, the stronger of the app and identity-provider roles.</summary>
     [Fact]
-    public async Task ListUsers_creator_filter_leaves_out_a_creator_whose_idp_role_is_builder()
+    public async Task ListUsers_creator_filter_includes_a_creator_whose_idp_role_is_builder()
     {
         var admin = await Admin();
         await Actor().WithName("Creator").WithRole(UserRole.Creator).SeedAsync(Ct);
@@ -114,24 +114,23 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
 
         var names = await ListedNames(admin, "filter=creator");
 
-        Assert.Equal(["Creator"], names);
+        Assert.Equal(["Creator", "Idp builder"], names);
     }
 
-    /// <summary>The creator filter includes a creator whose identity-provider role is Administrator.</summary>
+    /// <summary>A creator whose identity-provider role is Administrator is an administrator, listed as one.</summary>
     [Fact]
-    public async Task ListUsers_creator_filter_includes_a_creator_whose_idp_role_is_administrator()
+    public async Task ListUsers_creator_filter_leaves_out_a_creator_whose_idp_role_is_administrator()
     {
         var admin = await Admin();
-        await Actor().WithName("Idp admin").WithRole(UserRole.Creator).WithIdpRole(UserRole.Administrator).SeedAsync(Ct);
+        string term = TestData.Short();
+        await Actor().WithName($"Idp admin {term}").WithRole(UserRole.Creator).WithIdpRole(UserRole.Administrator).SeedAsync(Ct);
 
-        var names = await ListedNames(admin, "filter=creator");
-
-        Assert.Equal(["Idp admin"], names);
+        Assert.Empty(await ListedNames(admin, $"term={term}&filter=creator"));
+        Assert.Equal([$"Idp admin {term}"], await ListedNames(admin, $"term={term}&filter=administrator"));
     }
 
-    /// <summary>The builder filter leaves out a builder whose identity-provider role is User.</summary>
     [Fact]
-    public async Task ListUsers_builder_filter_leaves_out_a_builder_whose_idp_role_is_user()
+    public async Task ListUsers_builder_filter_includes_a_builder_whose_idp_role_is_user()
     {
         var admin = await Admin();
         await Actor().WithName("Builder").WithRole(UserRole.Builder).SeedAsync(Ct);
@@ -139,7 +138,20 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
 
         var names = await ListedNames(admin, "filter=builder");
 
-        Assert.Equal(["Builder"], names);
+        Assert.Equal(["Builder", "Idp user"], names);
+    }
+
+    [Theory]
+    [InlineData(UserRole.Observer)]
+    [InlineData(UserRole.Creator)]
+    [InlineData(UserRole.Administrator)]
+    public async Task ListUsers_builder_filter_leaves_out_a_builder_whose_idp_role_is_stronger(UserRole idpRole)
+    {
+        var admin = await Admin();
+        string term = TestData.Short();
+        await Actor().WithName($"Promoted {term}").WithRole(UserRole.Builder).WithIdpRole(idpRole).SeedAsync(Ct);
+
+        Assert.Empty(await ListedNames(admin, $"term={term}&filter=builder"));
     }
 
     [Fact]
