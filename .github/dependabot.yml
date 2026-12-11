@@ -24,8 +24,9 @@ updates:
     cooldown:
       default-days: 5
     ignore:
-      # .NET majors move by hand with the TargetFramework, global.json and the
-      # .NET-versioned NuGet packages (ignored in the nuget entry below).
+      # .NET majors move by hand, in one upgrade with the TargetFramework, the SDK
+      # version (global.json or CI) and the .NET-versioned NuGet packages (ignored
+      # in the nuget entry below).
       - dependency-name: "dotnet/*"
         update-types: [version-update:semver-major]
 
@@ -45,14 +46,15 @@ updates:
         # A group without patterns outranks every other group's wildcard.
         patterns: ["*"]
         update-types: [minor, patch]
-    # These later versions need a commercial license.
     ignore:
+      # These later versions need a commercial license.
       - dependency-name: AutoMapper
         versions: [">= 15.0.0"]
       - dependency-name: MediatR
         versions: [">= 13.0.0"]
       # Packages versioned with .NET move by hand with the TargetFramework and the
-      # Dockerfile's dotnet images (ignored in the docker entry above).
+      # Dockerfile's dotnet images (ignored in the docker entry above). The Serilog
+      # packages here pull in the Microsoft.Extensions.* of their own major.
       - dependency-name: "Microsoft.AspNetCore.*"
         update-types: [version-update:semver-major]
       - dependency-name: "Microsoft.EntityFrameworkCore*"
@@ -62,6 +64,14 @@ updates:
       - dependency-name: "Microsoft.VisualStudio.Web.CodeGeneration*"
         update-types: [version-update:semver-major]
       - dependency-name: "Npgsql.EntityFrameworkCore.PostgreSQL"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.AspNetCore"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.Extensions.Hosting"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.Extensions.Logging"
+        update-types: [version-update:semver-major]
+      - dependency-name: "Serilog.Settings.Configuration"
         update-types: [version-update:semver-major]
       - dependency-name: "System.Security.Cryptography.Pkcs"
         update-types: [version-update:semver-major]
