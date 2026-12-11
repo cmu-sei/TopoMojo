@@ -93,17 +93,33 @@ namespace TopoMojo.Api.Services
         internal async Task<bool> HasValidAudience(string tid, string wid, string actor_scope)
         {
             var entity = await _store.Retrieve(tid);
-            var workspace = await _store.DbContext.Workspaces.FindAsync(wid);
-            string scope = $"{workspace.TemplateScope} {actor_scope}";
+            var workspace = wid is null ? null : await _store.DbContext.Workspaces.FindAsync(wid);
+            string scope = $"{workspace?.TemplateScope} {actor_scope}";
             return entity.IsPublished || entity.Audience.HasAnyToken(scope);
         }
 
-        internal async Task<bool> CanEditWorkspace(string id, string actorId)
+        /// <summary>
+        /// Whether <paramref name="parentId"/> is the template's current parent, or a template that could be
+        /// linked into the template's workspace (published, or its audience matches the workspace's template
+        /// scope or <paramref name="actorScope"/>).
+        /// </summary>
+        internal async Task<bool> IsParentOrLinkable(string templateId, string parentId, string actorScope)
         {
-            return await _store.DbContext.Workspaces
-                .Where(t => t.Id == id)
-                .SelectMany(w => w.Workers)
-                .AnyAsync(w => w.SubjectId == actorId);
+            var entity = await _store.Retrieve(templateId);
+
+            if (entity is null || parentId is null)
+                return false;
+
+            if (entity.ParentId == parentId)
+                return true;
+
+            return await _store.Retrieve(parentId) is not null
+                && await HasValidAudience(parentId, entity.WorkspaceId, actorScope);
+        }
+
+        internal async Task<string> WorkspaceIdOf(string templateId)
+        {
+            return (await _store.Retrieve(templateId))?.WorkspaceId;
         }
 
         public async Task<TemplateDetail> LoadDetail(string id)

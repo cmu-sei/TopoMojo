@@ -18,7 +18,8 @@ namespace TopoMojo.Api.Controllers;
 public class TemplateController(
     ILogger<AdminController> logger,
     IHubContext<AppHub, IHubEvent> hub,
-    TemplateService templateService
+    TemplateService templateService,
+    WorkspaceService workspaceService
     ) : BaseController(logger, hub)
 {
 
@@ -131,6 +132,10 @@ public class TemplateController(
     public async Task<ActionResult<Template>> LinkTemplate([FromBody] TemplateLink model)
     {
         if (!AuthorizeAny(
+            () => workspaceService.CanEdit(model.WorkspaceId, Actor.Id).Result
+        )) return Forbid();
+
+        if (!AuthorizeAny(
             () => templateService.HasValidAudience(model.TemplateId, model.WorkspaceId, Actor.Scope).Result
         )) return Forbid();
 
@@ -174,6 +179,12 @@ public class TemplateController(
     {
         if (!AuthorizeAny(
             () => templateService.CanEdit(model.TemplateId, Actor.Id).Result
+        )) return Forbid();
+
+        // The new parent is one the caller could link, or one in a workspace the caller edits.
+        if (!AuthorizeAny(
+            () => templateService.IsParentOrLinkable(model.TemplateId, model.ParentId, Actor.Scope).Result,
+            () => CanEditWorkspaceOf(model.ParentId).Result
         )) return Forbid();
 
         var result = await templateService.ReLink(model);
@@ -283,5 +294,12 @@ public class TemplateController(
                     template
                 )
             );
+    }
+
+    private async Task<bool> CanEditWorkspaceOf(string templateId)
+    {
+        string workspaceId = await templateService.WorkspaceIdOf(templateId);
+
+        return workspaceId is not null && await workspaceService.CanEdit(workspaceId, Actor.Id);
     }
 }

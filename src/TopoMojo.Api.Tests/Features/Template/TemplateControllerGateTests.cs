@@ -161,23 +161,71 @@ public class TemplateControllerGateTests(DatabaseFixture fixture, TopoMojoAppFac
         await AssertForbidden(() => Client(creator).DeleteAsync($"api/template/{template.Id}", Ct), template.Name);
     }
 
-    /// <summary>
-    /// The link gate reads the template's audience only. The caller works on no workspace, yet links a
-    /// published template into a workspace of someone else's.
-    /// </summary>
     [Fact]
-    public async Task Link_of_a_published_template_is_allowed_into_a_workspace_the_caller_does_not_work_on()
+    public async Task Link_of_a_published_template_is_forbidden_into_a_workspace_the_caller_does_not_work_on()
     {
         var (_, source) = await SeedWorkspaceTemplate(published: true);
         var target = TestData.Workspace();
         await Seed(target);
         var stranger = await Actor().SeedAsync(Ct);
 
-        var linked = await Read<TemplateModel>(await Client(stranger).PostAsync(
+        await AssertForbidden(() => Client(stranger).PostAsync(
+            "api/template", Body(new TemplateLink { TemplateId = source.Id, WorkspaceId = target.Id }), Ct),
+            source.Id, target.Id);
+    }
+
+    [Fact]
+    public async Task Link_is_forbidden_to_a_worker_holding_no_permission_on_the_target()
+    {
+        var (_, source) = await SeedWorkspaceTemplate(published: true);
+        var target = TestData.Workspace();
+        await Seed(target);
+        var worker = await WorkerWithNoPermissionOn(target);
+
+        await AssertForbidden(() => Client(worker).PostAsync(
+            "api/template", Body(new TemplateLink { TemplateId = source.Id, WorkspaceId = target.Id }), Ct),
+            source.Id, target.Id);
+    }
+
+    [Fact]
+    public async Task Link_of_a_published_template_is_allowed_to_an_editor_of_the_target()
+    {
+        var (_, source) = await SeedWorkspaceTemplate(published: true);
+        var target = TestData.Workspace();
+        await Seed(target);
+        var editor = await Actor().WorkerOn(target.Id, Permission.Editor).SeedAsync(Ct);
+
+        var linked = await Read<TemplateModel>(await Client(editor).PostAsync(
             "api/template", Body(new TemplateLink { TemplateId = source.Id, WorkspaceId = target.Id }), Ct));
 
         Assert.Equal((target.Id, source.Id, true), (linked.WorkspaceId, linked.ParentId, linked.IsLinked));
-        Assert.True(await ReadBack(db => db.Templates.AnyAsync(t => t.WorkspaceId == target.Id && t.ParentId == source.Id, Ct)));
+    }
+
+    [Fact]
+    public async Task Link_is_allowed_to_an_administrator_who_is_not_a_member_of_the_target()
+    {
+        var (_, source) = await SeedWorkspaceTemplate(audience: TemplateAudience);
+        var target = TestData.Workspace();
+        await Seed(target);
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var response = await Client(administrator).PostAsync(
+            "api/template", Body(new TemplateLink { TemplateId = source.Id, WorkspaceId = target.Id }), Ct);
+
+        await AssertStatus(HttpStatusCode.OK, response);
+    }
+
+    [Fact]
+    public async Task Link_of_an_unpublished_template_is_forbidden_to_an_editor_of_the_target_without_its_audience()
+    {
+        var (_, source) = await SeedWorkspaceTemplate(audience: TemplateAudience);
+        var target = TestData.Workspace(templateScope: OtherScope);
+        await Seed(target);
+        var editor = await Actor().WithScope(OtherScope).WorkerOn(target.Id, Permission.Editor).SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(editor).PostAsync(
+            "api/template", Body(new TemplateLink { TemplateId = source.Id, WorkspaceId = target.Id }), Ct),
+            source.Id, target.Id);
     }
 
     [Fact]
@@ -251,7 +299,7 @@ public class TemplateControllerGateTests(DatabaseFixture fixture, TopoMojoAppFac
     {
         var (_, root) = await SeedWorkspaceTemplate(published: true);
         var (workspace, linked) = await SeedLinkedTemplate(root);
-        var sibling = TestData.Template(workspace.Id, linked: true, parentId: root.Id);
+        var sibling = TestData.Template(workspace.Id, published: true, linked: true, parentId: root.Id);
         await Seed(sibling);
         var worker = await WorkerWithNoPermissionOn(workspace);
 
@@ -275,6 +323,85 @@ public class TemplateControllerGateTests(DatabaseFixture fixture, TopoMojoAppFac
             "api/template/relink",
             Body(new TemplateReLink { TemplateId = linked.Id, ParentId = sibling.Id, WorkspaceId = workspace.Id }), Ct),
             linked.Id);
+    }
+
+    /// <summary>A linked template, its editor, and a copy of the same parent in another workspace.</summary>
+    private async Task<(Data.Workspace Workspace, Data.Template Linked, Data.Workspace Other, Data.Template Copy, TestActor Editor)> SeedRelink(
+        bool copyPublished = false)
+    {
+        var (_, root) = await SeedWorkspaceTemplate(published: true);
+        var (workspace, linked) = await SeedLinkedTemplate(root);
+        var other = TestData.Workspace();
+        var copy = TestData.Template(other.Id, published: copyPublished, parentId: root.Id);
+        await Seed(other, copy);
+        var editor = await Actor().WorkerOn(workspace.Id, Permission.Editor).SeedAsync(Ct);
+
+        return (workspace, linked, other, copy, editor);
+    }
+
+    private static TemplateReLink Relink(Data.Template linked, Data.Template parent, Data.Workspace workspace) =>
+        new() { TemplateId = linked.Id, ParentId = parent.Id, WorkspaceId = workspace.Id };
+
+    [Fact]
+    public async Task Relink_to_another_workspaces_unpublished_copy_is_forbidden()
+    {
+        var (workspace, linked, _, copy, editor) = await SeedRelink();
+
+        await AssertForbidden(
+            () => Client(editor).PostAsync("api/template/relink", Body(Relink(linked, copy, workspace)), Ct),
+            linked.Id, copy.Id);
+    }
+
+    [Fact]
+    public async Task Relink_to_another_workspaces_published_copy_is_allowed()
+    {
+        var (workspace, linked, _, copy, editor) = await SeedRelink(copyPublished: true);
+
+        var relinked = await Read<TemplateModel>(
+            await Client(editor).PostAsync("api/template/relink", Body(Relink(linked, copy, workspace)), Ct));
+
+        Assert.Equal(copy.Id, relinked.ParentId);
+    }
+
+    [Fact]
+    public async Task Relink_to_a_copy_in_a_workspace_the_caller_edits_is_allowed()
+    {
+        var (workspace, linked, other, copy, _) = await SeedRelink();
+        var editor = await Actor()
+            .WorkerOn(workspace.Id, Permission.Editor)
+            .WorkerOn(other.Id, Permission.Editor)
+            .SeedAsync(Ct);
+
+        var relinked = await Read<TemplateModel>(
+            await Client(editor).PostAsync("api/template/relink", Body(Relink(linked, copy, workspace)), Ct));
+
+        Assert.Equal(copy.Id, relinked.ParentId);
+    }
+
+    [Fact]
+    public async Task Relink_to_a_copy_in_a_workspace_the_caller_holds_no_permission_on_is_forbidden()
+    {
+        var (workspace, linked, other, copy, _) = await SeedRelink();
+        var worker = await Actor()
+            .WorkerOn(workspace.Id, Permission.Editor)
+            .WorkerOn(other.Id, Permission.None)
+            .SeedAsync(Ct);
+
+        await AssertForbidden(
+            () => Client(worker).PostAsync("api/template/relink", Body(Relink(linked, copy, workspace)), Ct),
+            linked.Id, copy.Id);
+    }
+
+    [Fact]
+    public async Task Relink_to_any_copy_is_allowed_to_an_administrator()
+    {
+        var (workspace, linked, _, copy, _) = await SeedRelink();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var relinked = await Read<TemplateModel>(
+            await Client(administrator).PostAsync("api/template/relink", Body(Relink(linked, copy, workspace)), Ct));
+
+        Assert.Equal(copy.Id, relinked.ParentId);
     }
 
     [Fact]
