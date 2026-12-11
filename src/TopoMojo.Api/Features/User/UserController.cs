@@ -304,16 +304,18 @@ public class UserController : BaseController
     /// <returns></returns>
     [HttpPost("/api/user/login")]
     [Authorize(AppConstants.AnyUserPolicy)]
+    [ReplacesCookieIdentity]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<IActionResult> GetAuthCookie()
     {
-        // if (User.Identity.AuthenticationType == AppConstants.CookieScheme)
-        //     return Ok();
+        // A ticket or bearer token presented with an existing cookie signs in as its own user, and the new
+        // cookie replaces the old one.
+        var identity = ReplacesCookieIdentityAttribute.EffectiveIdentities(User, replacesCookie: true).First();
 
         await HttpContext.SignInAsync(
             AppConstants.CookieScheme,
             new ClaimsPrincipal(
-                new ClaimsIdentity(User.Claims, AppConstants.CookieScheme)
+                new ClaimsIdentity(identity.Claims, AppConstants.CookieScheme)
             ),
             new AuthenticationProperties()
         );

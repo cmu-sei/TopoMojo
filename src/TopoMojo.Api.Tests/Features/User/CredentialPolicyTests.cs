@@ -292,12 +292,11 @@ public class CredentialPolicyTests(DatabaseFixture fixture, TopoMojoAppFactory f
     }
 
     /// <summary>
-    /// A request carrying a bearer token and an API key for two different users is authenticated as both:
-    /// the merged principal holds both role claims, which <c>ClaimsPrincipalExtensions.ToModel</c> joins
-    /// with a comma and parses as one <c>UserRole</c>, so Builder and Creator read as Administrator (1 | 2).
+    /// A request whose credentials name two different users is refused before the action runs, whatever
+    /// their roles.
     /// </summary>
     [Fact]
-    public async Task A_bearer_token_and_an_api_key_of_a_builder_and_a_creator_read_as_an_administrator()
+    public async Task A_bearer_token_and_an_api_key_of_two_users_are_refused()
     {
         var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
         var builder = await Actor().WithRole(UserRole.Builder).SeedAsync(Ct);
@@ -305,14 +304,11 @@ public class CredentialPolicyTests(DatabaseFixture fixture, TopoMojoAppFactory f
         var client = NewClientFor(creator);
         client.DefaultRequestHeaders.Add("x-api-key", key);
 
-        var me = await Read<UserModel>(await client.GetAsync("api/user", Ct));
-
-        Assert.Equal(UserRole.Administrator, me.Role);
+        await AssertForbidden(() => client.GetAsync("api/user", Ct));
     }
 
-    /// <summary>Same merged credentials: the administrator-only branch of a user read admits them.</summary>
     [Fact]
-    public async Task A_bearer_token_and_an_api_key_of_a_builder_and_a_creator_may_read_another_users_record()
+    public async Task A_bearer_token_and_an_api_key_of_two_users_may_not_read_another_users_record()
     {
         var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
         var builder = await Actor().WithRole(UserRole.Builder).SeedAsync(Ct);
@@ -321,9 +317,112 @@ public class CredentialPolicyTests(DatabaseFixture fixture, TopoMojoAppFactory f
         var client = NewClientFor(creator);
         client.DefaultRequestHeaders.Add("x-api-key", key);
 
-        var loaded = await Read<UserModel>(await client.GetAsync($"api/user/{other.Id}", Ct));
+        await AssertForbidden(() => client.GetAsync($"api/user/{other.Id}", Ct));
+    }
 
-        Assert.Equal((other.Id, "private-scope"), (loaded.Id, loaded.Scope));
+    [Fact]
+    public async Task A_bearer_token_and_an_api_key_of_one_user_are_accepted()
+    {
+        var owner = await Actor().SeedAsync(Ct);
+        string key = await UserApiKey(owner);
+        var client = NewClientFor(owner);
+        client.DefaultRequestHeaders.Add("x-api-key", key);
+
+        var me = await Read<UserModel>(await client.GetAsync("api/user", Ct));
+
+        Assert.Equal(owner.Id, me.Id);
+    }
+
+    /// <summary>The UI sends its bearer token and the console cookie together on gamespace and VM calls.</summary>
+    [Fact]
+    public async Task A_bearer_token_and_the_console_cookie_of_one_user_load_its_gamespace()
+    {
+        var (_, gamespace) = await SeedGamespace();
+        var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+        string cookie = await UserMksCookie(player);
+        var client = NewClientFor(player);
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+
+        var response = await client.GetAsync($"api/gamespace/{gamespace.Id}", Ct);
+
+        await AssertStatus(HttpStatusCode.OK, response);
+    }
+
+    /// <summary>Refused even when each user alone may load the gamespace.</summary>
+    [Fact]
+    public async Task A_bearer_token_and_the_console_cookie_of_two_users_are_refused_on_a_gamespace()
+    {
+        var (_, gamespace) = await SeedGamespace();
+        var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+        var other = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+        string cookie = await UserMksCookie(other);
+        var client = NewClientFor(player);
+        client.DefaultRequestHeaders.Add("Cookie", cookie);
+
+        await AssertForbidden(() => client.GetAsync($"api/gamespace/{gamespace.Id}", Ct), gamespace.Id);
+    }
+
+    /// <summary>Login sets aside only the cookie: a ticket and a bearer token of two users are still refused.</summary>
+    [Fact]
+    public async Task Login_refuses_a_ticket_and_a_bearer_token_of_two_users()
+    {
+        var actor = await Actor().SeedAsync(Ct);
+        var other = await Actor().SeedAsync(Ct);
+        string ticket = await UserTicket(actor);
+        var client = NewClientFor(other);
+
+        var response = await client.PostAsync($"{Login}?access_token={ticket}", null, Ct);
+
+        await AssertStatus(HttpStatusCode.Forbidden, response);
+        Assert.Null(MksCookie(response));
+    }
+
+    /// <summary>
+    /// A browser still holding one user's console cookie can log in with another user's ticket; the new
+    /// cookie is the ticket user's.
+    /// </summary>
+    [Fact]
+    public async Task Login_with_a_ticket_replaces_another_users_console_cookie()
+    {
+        var (_, gamespace) = await SeedGamespace();
+        var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+        var other = await Actor().SeedAsync(Ct);
+        string ticket = await UserTicket(player);
+        var client = CookieClient(await UserMksCookie(other));
+
+        var login = await client.PostAsync($"{Login}?access_token={ticket}", null, Ct);
+
+        await AssertStatus(HttpStatusCode.OK, login);
+        await AssertCookieLoadsGamespace(login, gamespace.Id);
+    }
+
+    [Fact]
+    public async Task Login_with_a_bearer_token_replaces_another_users_console_cookie()
+    {
+        var (_, gamespace) = await SeedGamespace();
+        var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+        var other = await Actor().SeedAsync(Ct);
+        var client = NewClientFor(player);
+        client.DefaultRequestHeaders.Add("Cookie", await UserMksCookie(other));
+
+        var login = await client.PostAsync(Login, null, Ct);
+
+        await AssertStatus(HttpStatusCode.OK, login);
+        await AssertCookieLoadsGamespace(login, gamespace.Id);
+    }
+
+    /// <summary>
+    /// The cookie <paramref name="login"/> set, alone, loads <paramref name="gamespaceId"/>, which only its
+    /// player may load.
+    /// </summary>
+    private async Task AssertCookieLoadsGamespace(System.Net.Http.HttpResponseMessage login, string gamespaceId)
+    {
+        string cookie = MksCookie(login);
+        Assert.NotNull(cookie);
+
+        var response = await CookieClient(cookie.Split(';')[0]).GetAsync($"api/gamespace/{gamespaceId}", Ct);
+
+        await AssertStatus(HttpStatusCode.OK, response);
     }
 
     /// <summary>A fresh client with <paramref name="actor"/>'s bearer token only.</summary>

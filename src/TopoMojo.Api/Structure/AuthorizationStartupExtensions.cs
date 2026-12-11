@@ -13,9 +13,12 @@ namespace Microsoft.Extensions.DependencyInjection
             this IServiceCollection services
         )
         {
+            services.AddSingleton<IAuthorizationHandler, SameSubjectHandler>();
+
             services.AddAuthorizationBuilder()
                 .SetDefaultPolicy(new AuthorizationPolicyBuilder()
                     .RequireAuthenticatedUser()
+                    .AddRequirements(new SameSubjectRequirement())
                     .AddAuthenticationSchemes(
                         JwtBearerDefaults.AuthenticationScheme,
                         ApiKeyAuthentication.AuthenticationScheme
@@ -29,6 +32,7 @@ namespace Microsoft.Extensions.DependencyInjection
                         AppConstants.CookieScheme,
                         TicketAuthentication.AuthenticationScheme
                     )
+                    .AddRequirements(new SameSubjectRequirement())
                     .Build()
                 )
                 .AddPolicy(AppConstants.AdminOnlyPolicy, new AuthorizationPolicyBuilder()
@@ -38,6 +42,7 @@ namespace Microsoft.Extensions.DependencyInjection
                         ApiKeyAuthentication.AuthenticationScheme
                     )
                     .RequireClaim(AppConstants.RoleClaimName, TopoMojo.Api.Models.UserRole.Administrator.ToString())
+                    .AddRequirements(new SameSubjectRequirement())
                     .Build()
                 )
                 .AddPolicy(AppConstants.TicketOnlyPolicy, new AuthorizationPolicyBuilder()
