@@ -39,3 +39,11 @@ public class CustomIdpRoleMapFactory : TopoMojoAppFactory
     protected override IEnumerable<KeyValuePair<string, string>> Settings() =>
         [new($"Oidc:UserRolesClaimMap:{AdminRole}", "Administrator")];
 }
+
+public class DisabledIdpRoleMapFactory : TopoMojoAppFactory
+{
+    public const string DisabledRole = "topomojo-disabled";
+
+    protected override IEnumerable<KeyValuePair<string, string>> Settings() =>
+        [new($"Oidc:UserRolesClaimMap:{DisabledRole}", "Disabled")];
+}

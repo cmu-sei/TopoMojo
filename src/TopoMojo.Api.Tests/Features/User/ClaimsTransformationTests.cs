@@ -105,26 +105,26 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
         await AssertRefused(HttpStatusCode.BadRequest, "UserDisabled", () => Client(disabled).GetAsync("api/user", Ct));
     }
 
-    /// <summary>
-    /// A disabled user whose token carries any mapped identity-provider role, even <c>user</c>, signs in with
-    /// that role: <c>ResolveEffectiveRole</c> ranks Disabled with User and lists the IdP roles first.
-    /// </summary>
-    [Fact]
-    public async Task A_disabled_user_with_the_idp_user_role_signs_in_as_a_user()
+    [Theory]
+    [InlineData("user")]
+    [InlineData("creator")]
+    [InlineData("administrator")]
+    public async Task A_disabled_user_is_refused_whatever_idp_role_it_holds(string idpRole)
     {
         var disabled = await Actor().WithRole(UserRole.Disabled).SeedAsync(Ct);
 
-        var me = await Read<UserModel>(await UserClientWithIdpRoles(disabled, "user").GetAsync("api/user", Ct));
-
-        Assert.Equal((disabled.Id, UserRole.User), (me.Id, me.Role));
+        await AssertRefused(
+            HttpStatusCode.BadRequest,
+            "UserDisabled",
+            () => UserClientWithIdpRoles(disabled, idpRole).GetAsync("api/user", Ct));
     }
 
     [Fact]
-    public async Task A_disabled_user_with_the_idp_creator_role_signs_in_as_a_creator()
+    public async Task A_user_who_is_not_disabled_still_gets_its_strongest_role()
     {
-        var disabled = await Actor().WithRole(UserRole.Disabled).SeedAsync(Ct);
+        var builder = await Actor().WithRole(UserRole.Builder).SeedAsync(Ct);
 
-        var me = await Read<UserModel>(await UserClientWithIdpRoles(disabled, "creator").GetAsync("api/user", Ct));
+        var me = await Read<UserModel>(await UserClientWithIdpRoles(builder, "user", "creator").GetAsync("api/user", Ct));
 
         Assert.Equal(UserRole.Creator, me.Role);
     }
@@ -161,6 +161,17 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
         await Actor().WithRole(UserRole.Disabled).AsServiceAccount(clientId).SeedAsync(Ct);
 
         await AssertRefused(HttpStatusCode.BadRequest, "UserDisabled", () => TokenClient($"client_id={clientId}").GetAsync("api/user", Ct));
+    }
+
+    [Fact]
+    public async Task A_disabled_service_account_is_refused_whatever_its_token_says()
+    {
+        string clientId = $"svc-{TestData.Short()}";
+        await Actor().WithRole(UserRole.Disabled).WithIdpRole(UserRole.Administrator).AsServiceAccount(clientId).SeedAsync(Ct);
+        var client = TokenClient($"client_id={clientId}");
+        client.DefaultRequestHeaders.Add(TestAuthHandler.JsonClaimHeader, "realm_access={\"roles\":[\"administrator\"]}");
+
+        await AssertRefused(HttpStatusCode.BadRequest, "UserDisabled", () => client.GetAsync("api/user", Ct));
     }
 
     /// <summary>An administrator's change to a user reaches the user's next request: the cached claims are dropped.</summary>
@@ -321,5 +332,20 @@ public class CustomIdpRoleMapTests(DatabaseFixture fixture, CustomIdpRoleMapFact
         var response = await UserClientWithIdpRoles(user, "administrator").GetAsync("api/users", Ct);
 
         await AssertStatus(HttpStatusCode.OK, response);
+    }
+}
+
+/// <summary>A role map entry to Disabled in <c>Oidc:UserRolesClaimMap</c>.</summary>
+public class DisabledIdpRoleMapTests(DatabaseFixture fixture, DisabledIdpRoleMapFactory factory)
+    : ApiTestBase(fixture, factory), IClassFixture<DisabledIdpRoleMapFactory>
+{
+    [Fact]
+    public async Task A_map_entry_to_disabled_does_not_disable_a_user()
+    {
+        var user = await Actor().SeedAsync(Ct);
+
+        var me = await Read<UserModel>(await UserClientWithIdpRoles(user, DisabledIdpRoleMapFactory.DisabledRole).GetAsync("api/user", Ct));
+
+        Assert.Equal((user.Id, UserRole.User), (me.Id, me.Role));
     }
 }

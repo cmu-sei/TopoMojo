@@ -26,6 +26,34 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         [.. (await Read<UserModel[]>(await Client(admin).GetAsync($"api/users?{query}", Ct))).Select(u => u.Name)];
 
     [Fact]
+    public async Task ListUsers_shows_a_disabled_user_with_an_idp_role_as_disabled()
+    {
+        var admin = await Admin();
+        string term = TestData.Short();
+        var disabled = await Actor().WithName($"Disabled {term}").WithRole(UserRole.Disabled).WithIdpRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var users = await Read<UserModel[]>(await Client(admin).GetAsync($"api/users?term={term}", Ct));
+
+        Assert.Equal((disabled.Id, UserRole.Disabled), (Assert.Single(users).Id, users[0].Role));
+    }
+
+    [Theory]
+    [InlineData(UserRole.Administrator)]
+    [InlineData(UserRole.Creator)]
+    [InlineData(UserRole.Observer)]
+    [InlineData(UserRole.Builder)]
+    public async Task ListUsers_role_filters_leave_out_a_disabled_user_with_that_idp_role(UserRole idpRole)
+    {
+        var admin = await Admin();
+        string term = TestData.Short();
+        await Actor().WithName($"Disabled {term}").WithRole(UserRole.Disabled).WithIdpRole(idpRole).SeedAsync(Ct);
+
+        var names = await ListedNames(admin, $"term={term}&filter={idpRole.ToString().ToLower()}");
+
+        Assert.Empty(names);
+    }
+
+    [Fact]
     public async Task ListUsers_finds_a_term_in_the_name_or_at_the_start_of_the_id()
     {
         var admin = await Admin();

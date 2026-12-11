@@ -280,6 +280,10 @@ public class UserService
 
     public static UserRole ResolveEffectiveRole(UserRole appRole, UserRole? lastIdpAssignedRole)
     {
+        // a user disabled in TopoMojo stays disabled whatever role the identity provider gives
+        if (appRole == UserRole.Disabled)
+            return UserRole.Disabled;
+
         if (lastIdpAssignedRole is null)
         {
             return appRole;
@@ -295,6 +299,10 @@ public class UserService
     // ResolveEffectiveRole function on them before paging. This way at least we don't pull back potentially thousands of users we don't need.
     private static IQueryable<Data.User> ApplyRoleFilter(IQueryable<Data.User> query, UserRole role)
     {
+        // a Disabled row resolves to Disabled whatever its identity provider role, so no role lists it
+        if (role != UserRole.Disabled)
+            query = query.Where(p => p.Role != UserRole.Disabled);
+
         if (role == UserRole.Administrator)
         {
             return query.Where(p => p.Role == UserRole.Administrator || p.LastIdpAssignedRole == UserRole.Administrator);
