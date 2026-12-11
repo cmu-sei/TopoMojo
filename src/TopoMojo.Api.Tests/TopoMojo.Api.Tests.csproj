@@ -23,7 +23,7 @@
       Testcontainers PostgreSQL database per test with the real migrations. It brings WebApplicationFactory,
       the SignalR client and NSubstitute.
     -->
-    <PackageReference Include="Crucible.Common.Testing" Version="0.1.0-local.2" />
+    <PackageReference Include="Crucible.Common.Testing" Version="0.1.0-local.3" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Crucible.Common.Testing" />

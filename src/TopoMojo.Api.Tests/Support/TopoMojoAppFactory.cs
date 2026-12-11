@@ -142,6 +142,8 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
                 options.SetDefaultScheme = false;
                 // TopoMojo's user ids are strings; a test may seed one that is no Guid.
                 options.RequireGuidUser = false;
+                // TopoMojo reads claims only a token carries (the IdP roles, a service client's id).
+                options.ClaimHeaders = true;
             });
 
             services.RemoveAll<IHypervisorService>();
