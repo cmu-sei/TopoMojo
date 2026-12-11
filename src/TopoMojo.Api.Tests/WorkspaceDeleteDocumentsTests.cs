@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
+using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
 
@@ -19,7 +20,10 @@ public sealed class WorkspaceDeleteDocumentsTests
         new MemoryCache(new MemoryCacheOptions()),
         NullLogger<WorkspaceService>.Instance,
         DocRootFixture.Mapper,
-        new CoreOptions { DocPath = fixture.Root }
+        new CoreOptions { DocPath = fixture.Root },
+        new WorkspaceIsoService(
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions(),
+            new TemplateStore(fixture.Db), new GamespaceStore(fixture.Db))
     );
 
     [Fact]

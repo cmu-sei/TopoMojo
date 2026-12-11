@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
+using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
 
@@ -21,7 +22,10 @@ public sealed class JanitorOrphanedDocumentTests
         NullHypervisor.Create(),
         fixture.Store,
         null,
-        new FileUploadOptions { DocRoot = fixture.Root }
+        new FileUploadOptions { DocRoot = fixture.Root },
+        new WorkspaceIsoService(
+            NullLogger<WorkspaceIsoService>.Instance, NullHypervisor.Create(), new FileUploadOptions(),
+            new TemplateStore(fixture.Db), new GamespaceStore(fixture.Db))
     );
 
     private static readonly JanitorOptions Live = new() { DryRun = false };

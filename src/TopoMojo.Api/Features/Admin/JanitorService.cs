@@ -15,7 +15,8 @@ namespace TopoMojo.Api.Services
         IHypervisorService pod,
         IWorkspaceStore workspaceStore,
         IGamespaceStore gamespaceStore,
-        FileUploadOptions fileUploadOptions
+        FileUploadOptions fileUploadOptions,
+        WorkspaceIsoService isoService
         )
     {
         private readonly ILogger _logger = logger;
@@ -24,6 +25,7 @@ namespace TopoMojo.Api.Services
         private readonly IWorkspaceStore _workspaceStore = workspaceStore;
         private readonly IGamespaceStore _gamespaceStore = gamespaceStore;
         private readonly FileUploadOptions _fileUploadOptions = fileUploadOptions;
+        private readonly WorkspaceIsoService _isoService = isoService;
 
         public async Task EndExpired()
         {
@@ -207,6 +209,8 @@ namespace TopoMojo.Api.Services
 
             result.AddRange(await CleanupOrphanedDocuments(opt));
 
+            result.AddRange(await CleanupOrphanedIsos(opt));
+
             return [.. result];
         }
 
@@ -275,6 +279,73 @@ namespace TopoMojo.Api.Services
                     Id = orphan.Key,
                     Name = string.Join(", ", removed.Select(e => e.Name)),
                     Age = removed.Max(e => e.LastWriteUtc),
+                    OwnerName = "Unknown",
+                    VmCount = 0
+                });
+            }
+
+            return [.. reports];
+        }
+
+        /// <summary>
+        /// Remove ISOs left in the ISO store by workspaces that no longer exist. Only folders (or
+        /// filename prefixes) shaped like one of this instance's workspace ids are considered; the
+        /// public bin and anything else in the store is left alone.
+        /// </summary>
+        public async Task<JanitorReport[]> CleanupOrphanedIsos(JanitorOptions options)
+        {
+            // Enumerate before reading workspace ids, as the document sweep does, so the ISOs of
+            // a workspace created mid-sweep are never taken as orphans.
+            Dictionary<string, string[]> found;
+            try
+            {
+                found = await _isoService.FindAll();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to list ISOs");
+                return [];
+            }
+
+            var candidates = found
+                .Where(x => x.Key.Length == 32 && WorkspaceDocuments.IsWorkspaceId(x.Key, _options.Tenant))
+                .ToArray();
+
+            if (candidates.Length == 0)
+                return [];
+
+            var ids = (await _workspaceStore.List().Select(w => w.Id).ToArrayAsync())
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // With no workspaces at all, every ISO folder looks orphaned. That is what a restored
+            // or not-yet-migrated database looks like too, so a live run does nothing then. A dry
+            // run still reports, so an admin can see what is there.
+            if (ids.Count == 0 && !options.DryRun)
+            {
+                _logger.LogWarning("Skipping orphaned ISO sweep: no workspaces found");
+                return [];
+            }
+
+            var reports = new List<JanitorReport>();
+
+            foreach (var (scope, files) in candidates.Where(x => !ids.Contains(x.Key)))
+            {
+                var removed = options.DryRun
+                    ? await _isoService.FindUnused(scope, files)
+                    : await _isoService.Delete(scope, files);
+
+                if (removed.Length == 0)
+                    continue;
+
+                if (!options.DryRun)
+                    _logger.LogInformation("Removed orphaned ISOs of workspace {id}", scope);
+
+                reports.Add(new JanitorReport
+                {
+                    Reason = "OrphanedIso",
+                    Id = scope,
+                    Name = string.Join(", ", removed),
+                    Age = DateTimeOffset.UtcNow,
                     OwnerName = "Unknown",
                     VmCount = 0
                 });

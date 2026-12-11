@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using AutoMapper;
@@ -94,5 +95,62 @@ public class NullHypervisor : DispatchProxy
             return Array.Empty<char>();
 
         return type.IsValueType ? Activator.CreateInstance(type) : null;
+    }
+}
+
+/// <summary>
+/// A hypervisor whose ISO store is a list of "{scope}/{file}" names. Deleting through the datastore
+/// API records the datastore path instead of touching anything.
+/// </summary>
+public class IsoHypervisor : NullHypervisor
+{
+    public static readonly string PublicBin = Guid.Empty.ToString();
+
+    public List<string> Isos { get; } = [];
+    public List<string> Deleted { get; } = [];
+    public string FailOn { get; set; }
+    public bool FailList { get; set; }
+
+    public static (IHypervisorService Service, IsoHypervisor State) Create(params string[] isos)
+    {
+        var service = Create<IHypervisorService, IsoHypervisor>();
+        var state = (IsoHypervisor)(object)service;
+        state.Isos.AddRange(isos);
+        return (service, state);
+    }
+
+    protected override object Invoke(MethodInfo targetMethod, object[] args)
+    {
+        switch (targetMethod.Name)
+        {
+            case nameof(IHypervisorService.GetAllIsoOptions):
+                if (FailList)
+                    return Task.FromException<VmOptions>(new InvalidOperationException("boom"));
+                return Task.FromResult(new VmOptions { Iso = [.. Isos] });
+
+            case nameof(IHypervisorService.GetVmIsoOptions):
+                string key = (string)args[0];
+                return Task.FromResult(new VmOptions
+                {
+                    Iso = [.. Isos.Where(x => x.StartsWith(key + "/") || x.StartsWith(PublicBin + "/"))]
+                });
+
+            case nameof(IHypervisorService.GetIsoDatastorePath):
+                return $"iso/{args[0]}/{args[1]}";
+
+            case nameof(IHypervisorService.GetIsoStorePathCandidates):
+                return new[] { $"{args[0]}/{args[1]}" };
+
+            case nameof(IHypervisorService.DeleteFileFromDatastore):
+                string path = (string)args[0];
+                if (FailOn is not null && path.EndsWith(FailOn))
+                    return Task.FromException(new InvalidOperationException("boom"));
+                Deleted.Add(path);
+                Isos.Remove(path["iso/".Length..]);
+                return Task.CompletedTask;
+
+            default:
+                return base.Invoke(targetMethod, args);
+        }
     }
 }
