@@ -26,10 +26,11 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
     private async Task<(Data.Gamespace Gamespace, HypervisorVm Vm)> SeedGamespaceVm(string audience = null, string vmName = null)
     {
         var workspace = TestData.Workspace(audience: audience);
+        var template = TestData.Template(workspace.Id, name: vmName ?? $"vm{TestData.Short()}");
         var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
-        await Seed(workspace, gamespace);
+        await Seed(workspace, template, gamespace);
 
-        return (gamespace, Hypervisor.AddVm(vmName ?? $"vm{TestData.Short()}", gamespace.Id));
+        return (gamespace, Hypervisor.AddVm(template.Name, gamespace.Id));
     }
 
     private async Task<(Data.Gamespace Gamespace, HypervisorVm Vm, TestActor Player)> SeedPlayedVm(UserRole role = UserRole.User)
@@ -379,21 +380,22 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
 
     /// <summary>
     /// The gates read the tag from the id the caller sends when it holds a '#'. Another gamespace's VM id
-    /// with the caller's own tag appended names no VM, so nothing of that VM is returned.
+    /// with the caller's own tag appended matches none of the caller's gamespace templates, so it is
+    /// refused like a hidden VM and nothing of that VM is returned.
     /// </summary>
     [Fact]
-    public async Task Load_of_another_gamespaces_vm_id_tagged_with_the_callers_gamespace_finds_no_vm()
+    public async Task Load_of_another_gamespaces_vm_id_tagged_with_the_callers_gamespace_is_forbidden()
     {
         var (own, _, player) = await SeedPlayedVm();
         var (_, victim) = await SeedGamespaceVm();
 
         var response = await Client(player).GetAsync($"api/vm/{victim.Id}%23{own.Id}", Ct);
 
-        await AssertStatus(HttpStatusCode.NoContent, response);
+        await AssertStatus(HttpStatusCode.Forbidden, response);
     }
 
     [Fact]
-    public async Task Change_of_another_gamespaces_vm_name_retagged_with_the_callers_gamespace_leaves_that_vm_running()
+    public async Task Change_of_another_gamespaces_vm_name_retagged_with_the_callers_gamespace_is_forbidden_and_leaves_that_vm_running()
     {
         var (own, _, player) = await SeedPlayedVm();
         var (victimGamespace, victim) = await SeedGamespaceVm();
@@ -401,7 +403,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
 
         var response = await Client(player).PutAsync("api/vm", Body(new VmOperation { Id = retagged, Type = VmOperationType.Stop }), Ct);
 
-        await AssertError(HttpStatusCode.BadRequest, "InvalidOperation", response);
+        await AssertStatus(HttpStatusCode.Forbidden, response);
         Assert.Equal(VmPowerState.Running, Assert.Single(Hypervisor.VmsTagged(victimGamespace.Id)).State);
         Assert.Empty(Hypervisor.CallsMentioning(victim.Id));
     }

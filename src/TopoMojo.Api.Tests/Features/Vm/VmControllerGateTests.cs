@@ -26,10 +26,11 @@ public class VmControllerGateTests(DatabaseFixture fixture, TopoMojoAppFactory f
     private async Task<(Data.Gamespace Gamespace, TopoMojo.Hypervisor.Vm Vm)> SeedGamespaceVm(string audience = null)
     {
         var workspace = TestData.Workspace(audience: audience);
+        var template = TestData.Template(workspace.Id, name: $"vm{TestData.Short()}");
         var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
-        await Seed(workspace, gamespace);
+        await Seed(workspace, template, gamespace);
 
-        return (gamespace, Hypervisor.AddVm($"vm{TestData.Short()}", gamespace.Id));
+        return (gamespace, Hypervisor.AddVm(template.Name, gamespace.Id));
     }
 
     private async Task<TestActor> PlayerOnAnotherGamespace()
@@ -110,9 +111,10 @@ public class VmControllerGateTests(DatabaseFixture fixture, TopoMojoAppFactory f
     {
         var workspace = TestData.Workspace();
         var manager = await Actor().SeedAsync(Ct);
+        var template = TestData.Template(workspace.Id, name: $"vm{TestData.Short()}");
         var gamespace = TestData.Gamespace(workspace, managerId: manager.Id);
-        await Seed(workspace, gamespace);
-        var vm = Hypervisor.AddVm($"vm{TestData.Short()}", gamespace.Id);
+        await Seed(workspace, template, gamespace);
+        var vm = Hypervisor.AddVm(template.Name, gamespace.Id);
 
         var response = await Client(manager).GetAsync($"api/vm/{vm.Id}", Ct);
 

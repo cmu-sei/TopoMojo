@@ -35,11 +35,12 @@ public abstract class VmOptionTestBase(DatabaseFixture fixture, TopoMojoAppFacto
     protected async Task<(Data.Gamespace Gamespace, HypervisorVm Vm, TestActor Player)> SeedPlayedVm(UserRole role = UserRole.User)
     {
         var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id, name: $"vm{TestData.Short()}");
         var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
-        await Seed(workspace, gamespace);
+        await Seed(workspace, template, gamespace);
         var player = await Actor().WithRole(role).PlayerOn(gamespace.Id).SeedAsync(Ct);
 
-        return (gamespace, Hypervisor.AddVm($"vm{TestData.Short()}", gamespace.Id), player);
+        return (gamespace, Hypervisor.AddVm(template.Name, gamespace.Id), player);
     }
 
     protected Task<HttpResponseMessage> ChangeNet(TestActor caller, HypervisorVm vm, string net) =>

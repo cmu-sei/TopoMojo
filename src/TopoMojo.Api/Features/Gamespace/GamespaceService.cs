@@ -475,6 +475,22 @@ namespace TopoMojo.Api.Services
         }
 
         /// <summary>
+        /// Whether <paramref name="vmName"/> (tagged) is a gamespace VM its players don't see: one whose
+        /// template is hidden, or that matches no template.
+        /// </summary>
+        public async Task<bool> IsHiddenGamespaceVm(string vmName)
+        {
+            string tag = vmName?.Tag();
+
+            if (string.IsNullOrEmpty(tag))
+                return false;
+
+            var gamespace = await _store.Load(tag);
+
+            return gamespace is not null && !gamespace.IsTemplateVisible(vmName);
+        }
+
+        /// <summary>
         /// The ISO path a VM was deployed with: its template's ISO, or the challenge ISO when the challenge
         /// targets it. Null when there is none or the VM matches no template.
         /// </summary>

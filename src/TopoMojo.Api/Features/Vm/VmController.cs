@@ -109,7 +109,7 @@ public class VmController(
 
         Vm vm = await podService.ChangeState(op);
 
-        SendBroadcast(vm, op.Type.ToString().ToLower());
+        await SendBroadcast(vm, op.Type.ToString().ToLower());
 
         return Ok(vm);
     }
@@ -130,7 +130,7 @@ public class VmController(
 
         Vm vm = await podService.Delete(id);
 
-        SendBroadcast(vm, "delete");
+        await SendBroadcast(vm, "delete");
 
         return Ok(vm);
     }
@@ -176,7 +176,7 @@ public class VmController(
 
         Vm vm = await podService.ChangeConfiguration(id, change, sudo);
 
-        SendBroadcast(vm, "change");
+        await SendBroadcast(vm, "change");
 
         return Ok(vm);
     }
@@ -198,7 +198,7 @@ public class VmController(
 
         Vm vm = await podService.Answer(id, answer);
 
-        SendBroadcast(vm, "answer");
+        await SendBroadcast(vm, "answer");
 
         return Ok(vm);
     }
@@ -434,18 +434,42 @@ public class VmController(
 
     private async Task<bool> CanDeleteVm(string id, string subjectId)
     {
-        return await userService.CanInteract(
-            subjectId,
-            await GetVmIsolationTag(id)
-        );
+        string name = await GetVmName(id);
+        string isolationTag = name?.Tag() ?? id;
+
+        // only administrators (who pass before this) delete a hidden gamespace vm; observers can't
+        // delete any vm
+        if (name is not null && await gamespaceService.IsHiddenGamespaceVm(name))
+            return false;
+
+        return await userService.CanInteract(subjectId, isolationTag);
     }
 
     private async Task<bool> CanManageVm(string id, User actor)
     {
-        string isolationTag = await GetVmIsolationTag(id);
+        string name = await GetVmName(id);
+        string isolationTag = name?.Tag() ?? id;
+
+        // a hidden gamespace vm is only for administrators (who pass before this) and observers
+        if (name is not null && await gamespaceService.IsHiddenGamespaceVm(name))
+            return await CanObserve(actor, isolationTag);
+
         return actor.Id == isolationTag ||
-            (actor.IsObserver && await userService.CanInteractWithAudience(actor.Scope, isolationTag)) ||
+            await CanObserve(actor, isolationTag) ||
             (await userService.CanInteract(actor.Id, isolationTag));
+    }
+
+    private async Task<bool> CanObserve(User actor, string isolationTag)
+    {
+        return actor.IsObserver && await userService.CanInteractWithAudience(actor.Scope, isolationTag);
+    }
+
+    /// <summary>The vm's tagged name: <paramref name="id"/> itself when it is a name, else the loaded vm's.</summary>
+    private async Task<string> GetVmName(string id)
+    {
+        return id.Contains(AppConstants.TagDelimiter)
+            ? id
+            : (await podService.Load(id))?.Name;
     }
 
     private async Task<bool> CanManageVmOperation(VmOperation op)
@@ -483,8 +507,12 @@ public class VmController(
         ;
     }
 
-    private void SendBroadcast(Vm vm, string action)
+    private async Task SendBroadcast(Vm vm, string action)
     {
+        // players listen on the gamespace channel, so a hidden vm's events don't go there
+        if (await gamespaceService.IsHiddenGamespaceVm(vm.Name))
+            return;
+
         VmState state = new()
         {
             Id = vm.Id,
@@ -493,7 +521,7 @@ public class VmController(
             IsRunning = vm.State == VmPowerState.Running
         };
 
-        Hub.Clients
+        await Hub.Clients
             .Group(vm.Name.Tag())
             .VmEvent(new BroadcastEvent<VmState>(User, "VM." + action.ToUpper(), state))
         ;

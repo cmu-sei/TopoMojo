@@ -28,10 +28,11 @@ public abstract class VmConsoleUrlTestBase(DatabaseFixture fixture, TopoMojoAppF
     protected async Task<string> ConsoleUrl()
     {
         var workspace = TestData.Workspace();
+        var template = TestData.Template(workspace.Id, name: $"vm{TestData.Short()}");
         var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
-        await Seed(workspace, gamespace);
+        await Seed(workspace, template, gamespace);
         var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
-        HypervisorVm vm = Hypervisor.AddVm($"vm{TestData.Short()}", gamespace.Id);
+        HypervisorVm vm = Hypervisor.AddVm(template.Name, gamespace.Id);
         Hypervisor.SetConsole(vm.Id, TestData.VmConsole(vm, HypervisorUrl));
 
         var console = await Read<VmConsole>(await Client(player).GetAsync($"http://{AppHost}/api/vm-console/{vm.Id}", Ct));
