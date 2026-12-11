@@ -139,13 +139,19 @@ public class AdminTransferTests(DatabaseFixture fixture, AdminIsolatedFactory fa
         return await response.Content.ReadAsByteArrayAsync(Ct);
     }
 
-    /// <summary>Removes the workspace row (its templates and workers go with it) and its document.</summary>
+    /// <summary>
+    /// Removes the workspace row (its templates and workers go with it) and its document, if it has one. The
+    /// docs folder may not exist yet: File.Delete throws for a missing directory, not for a missing file.
+    /// </summary>
     private async Task RemoveWorkspace(string workspaceId)
     {
         await using (var db = NewContext())
             await db.Workspaces.Where(w => w.Id == workspaceId).ExecuteDeleteAsync(Ct);
 
-        File.Delete(DocumentPath(workspaceId));
+        string document = DocumentPath(workspaceId);
+
+        if (File.Exists(document))
+            File.Delete(document);
     }
 
     private static MultipartFormDataContent Archive(byte[] archive)
