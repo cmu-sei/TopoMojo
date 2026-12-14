@@ -80,6 +80,18 @@ public class HttpHarnessTests(DatabaseFixture fixture, TopoMojoAppFactory factor
     }
 
     [Fact]
+    public async Task A_bearer_token_authenticates_a_subject_that_is_not_a_guid()
+    {
+        var actor = await Actor().WithId($"user-{TestData.Short()}").SeedAsync(Ct);
+        var client = NewClient();
+        client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, actor.Id);
+
+        var me = await Read<User>(await client.GetAsync("api/user", Ct));
+
+        Assert.Equal(actor.Id, me.Id);
+    }
+
+    [Fact]
     public async Task An_api_key_authenticates_as_its_owner()
     {
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
