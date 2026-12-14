@@ -13,7 +13,7 @@ namespace TopoMojo.Api.Tests.Support;
 /// The server counts a test's running requests, a hub connection included, which is what lets teardown
 /// wait for the server's disconnect before the test's database is released.
 /// </summary>
-public class SessionRequestRecorderTests(DatabaseFixture fixture, TopoMojoAppFactory factory) : ApiTestBase(fixture, factory)
+public class SessionRequestCountTests(DatabaseFixture fixture, TopoMojoAppFactory factory) : ApiTestBase(fixture, factory)
 {
     [Fact]
     public async Task An_open_connection_is_counted_under_its_session()
