@@ -145,6 +145,110 @@ namespace TopoMojo.Hypervisor.vSphere
             ];
         }
 
+        public static PropertyFilterSpec[] CapacityFilter(ManagedObjectReference res, ManagedObjectReference pool)
+        {
+            return [
+                new()
+                {
+                    propSet = [
+                        new PropertySpec
+                        {
+                            type = "ComputeResource",
+                            pathSet = ["name", "summary"]
+                        }
+                    ],
+                    objectSet = [
+                        new ObjectSpec
+                        {
+                            obj = res //_res
+                        }
+                    ]
+                },
+                new()
+                {
+                    propSet = [
+                        new PropertySpec
+                        {
+                            type = "HostSystem",
+                            pathSet = ["name", "summary"]
+                        }
+                    ],
+                    objectSet = [
+                        new ObjectSpec
+                        {
+                            obj = res, //_res
+                            skip = true,
+                            skipSpecified = true,
+                            selectSet = [
+                                new TraversalSpec
+                                {
+                                    type = "ComputeResource",
+                                    path = "host"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                new()
+                {
+                    propSet = [
+                        new PropertySpec
+                        {
+                            type = "Datastore",
+                            pathSet = ["summary", "host"]
+                        }
+                    ],
+                    objectSet = [
+                        new ObjectSpec
+                        {
+                            obj = res, //_res
+                            skip = true,
+                            skipSpecified = true,
+                            selectSet = [
+                                new TraversalSpec
+                                {
+                                    type = "ComputeResource",
+                                    path = "datastore"
+                                }
+                            ]
+                        }
+                    ]
+                },
+                new()
+                {
+                    propSet = [
+                        new PropertySpec
+                        {
+                            type = "ResourcePool",
+                            pathSet = PoolProperties
+                        }
+                    ],
+                    objectSet = [
+                        new ObjectSpec
+                        {
+                            obj = pool //_pool
+                        }
+                    ]
+                }
+            ];
+        }
+
+        public static readonly string[] PoolProperties = ["name", "parent", "runtime", "config"];
+
+        /// <summary>
+        /// One resource pool, to walk up from the configured pool to the cluster's root pool.
+        /// </summary>
+        public static PropertyFilterSpec[] PoolFilter(ManagedObjectReference pool)
+        {
+            return [
+                new()
+                {
+                    propSet = [new PropertySpec { type = "ResourcePool", pathSet = PoolProperties }],
+                    objectSet = [new ObjectSpec { obj = pool }]
+                }
+            ];
+        }
+
         public static PropertyFilterSpec[] DistributedPortgroupFilter(ManagedObjectReference mor)
         {
             PropertySpec prop = new()

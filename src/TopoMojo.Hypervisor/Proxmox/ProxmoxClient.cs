@@ -1301,6 +1301,51 @@ namespace TopoMojo.Hypervisor.Proxmox
             return targetNode.Node;
         }
 
+        public async Task<HypervisorCapacity> GetCapacity()
+        {
+            var nodes = await _pveClient.GetResourcesAsync(ClusterResourceType.Node);
+
+            return new HypervisorCapacity
+            {
+                Provider = "proxmox",
+                AsOf = DateTimeOffset.UtcNow,
+                Nodes = nodes.Select(MapCapacityNode).OrderBy(x => x.Name).ToArray(),
+                Groups = [new HypervisorCapacityGroup { Id = CapacityGroup, Name = CapacityGroup }],
+                Placement = CapacityPlacement.Spread,
+                AffinityPlacement = AffinityPlacement(_config.EnableHA)
+                // No Storage: linked clones stay on the storage of the template vm's disks, and
+                // Proxmox never reads Pod:VmStore or Pod:DiskStore, so those names don't say
+                // where gamespace disks are.
+            };
+        }
+
+        private const string CapacityGroup = "cluster";
+
+        /// <summary>
+        /// Deploy picks a node for each vm on its own (GetTargetNode). Host affinity only keeps
+        /// a gamespace's vms together through an HA resource-affinity rule, which needs EnableHA;
+        /// without it the vms stay wherever they were placed.
+        /// </summary>
+        internal static string AffinityPlacement(bool enableHA)
+            => enableHA ? CapacityPlacement.Node : CapacityPlacement.Spread;
+
+        internal static HypervisorCapacityNode MapCapacityNode(IClusterResourceNode node)
+        {
+            const long mb = 1024 * 1024;
+
+            return new HypervisorCapacityNode
+            {
+                Id = node.Node,
+                Name = node.Node,
+                Group = CapacityGroup,
+                Available = node.IsOnline,
+                MemoryTotalMb = (long)(node.MemorySize / mb),
+                MemoryUsedMb = (long)(node.MemoryUsage / mb),
+                CpuCores = (int)node.CpuSize,
+                CpuUsagePercent = Math.Round(node.CpuUsagePercentage * 100, 1)
+            };
+        }
+
         private async Task<string> GetRandomNode()
         {
             var nodes = await _pveClient.GetNodesAsync();
