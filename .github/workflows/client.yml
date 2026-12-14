@@ -22,7 +22,6 @@ jobs:
       project: src/TopoMojo.Api.Client/TopoMojo.Api.Client.csproj
       openapi-project: src/TopoMojo.Api
       openapi-output: openapi.json     # nswag.json reads openapi.json
-      dotnet-version: "10.0.x"         # repo has no global.json
       description: NSwag generated client for Crucible's TopoMojo.Api
       auth-mode: trusted
 
