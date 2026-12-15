@@ -30,6 +30,13 @@ public static partial class TestData
     };
 
     /// <summary>An id in the form the API makes them: 32 hex characters, no dashes.</summary>
+    /// <summary>
+    /// The SHA-256 of <paramref name="value"/> as lowercase hex, the form TopoMojo stores grader keys in.
+    /// Computed here rather than with TopoMojo's helper, so a change to that helper shows up as a failure.
+    /// </summary>
+    public static string Sha256Hex(string value) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+
     public static string NewId() => Guid.NewGuid().ToString("n");
 
     /// <summary>
@@ -124,7 +131,7 @@ public static partial class TestData
             EndTime = ended ? now.AddMinutes(-1) : DateTimeOffset.MinValue,
             ExpirationTime = expired ? now.AddMinutes(-1) : now.AddHours(1),
             AllowReset = allowReset,
-            GraderKey = graderKey?.ToSha256(),
+            GraderKey = graderKey is null ? null : Sha256Hex(graderKey),
             Challenge = JsonSerializer.Serialize(spec, ChallengeJson)
         };
     }

@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TopoMojo.Api.Data;
@@ -122,7 +123,15 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
         foreach (var (key, value) in Settings())
             settings[key] = value;
 
-        builder.ConfigureAppConfiguration(configuration => configuration.AddInMemoryCollection(settings));
+        builder.ConfigureAppConfiguration(configuration =>
+        {
+            // A setting in the shell that runs the tests (Core__..., FileUpload__...) must not change what a
+            // test sees, so the host reads the application's own files and these settings only.
+            foreach (var source in configuration.Sources.OfType<EnvironmentVariablesConfigurationSource>().ToList())
+                configuration.Sources.Remove(source);
+
+            configuration.AddInMemoryCollection(settings);
+        });
 
         builder.ConfigureTestServices(services =>
         {

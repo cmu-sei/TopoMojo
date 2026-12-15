@@ -321,17 +321,44 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         _ => false
     };
 
-    private T Record<T>(string method, Func<T> action, params object[] args)
+    // The real services are async, so a failure comes back as a faulted task rather than a throw: a caller
+    // that starts several calls before awaiting them still starts them all.
+    private Task Record(string method, Func<Task> action, params object[] args)
+    {
+        try
+        {
+            return Fail(method, args) is { } exception ? Task.FromException(exception) : action();
+        }
+        catch (Exception exception)
+        {
+            return Task.FromException(exception);
+        }
+    }
+
+    private Task<T> Record<T>(string method, Func<Task<T>> action, params object[] args)
+    {
+        try
+        {
+            return Fail(method, args) is { } exception ? Task.FromException<T>(exception) : action();
+        }
+        catch (Exception exception)
+        {
+            return Task.FromException<T>(exception);
+        }
+    }
+
+    /// <summary>Logs the call, and returns the failure injected for it, if any.</summary>
+    private Exception Fail(string method, object[] args)
     {
         _calls.Enqueue(new HypervisorCall(method, args));
 
         foreach (var ((failMethod, key), exception) in _failures)
         {
             if (failMethod == method && args.Any(arg => Mentions(arg, key)))
-                throw exception;
+                return exception;
         }
 
-        return action();
+        return null;
     }
 
     private Vm DeployOne(VmTemplate template)

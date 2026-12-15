@@ -129,13 +129,13 @@ public class GamespaceRegistrationTests(DatabaseFixture fixture, TopoMojoAppFact
     {
         var workspace = await SeedWorkspace();
         var caller = await Actor().SeedAsync(Ct);
-        string graderKey = $"grader-{TestData.Short()}";
         var registration = TestData.Registration(workspace.Id);
-        registration.GraderKey = graderKey;
+        registration.GraderKey = "grader-key-1";
 
         var state = await Register(caller, registration);
 
-        Assert.Equal(TopoMojo.Api.Extensions.StringExtensions.ToSha256(graderKey), (await StoredGamespace(state.Id)).GraderKey);
+        // SHA-256 of "grader-key-1", as lowercase hex.
+        Assert.Equal("3a555314e03eaed4f534234e9289931c6621726c1fe899f9e4a29f46944b51c3", (await StoredGamespace(state.Id)).GraderKey);
     }
 
     [Fact]
