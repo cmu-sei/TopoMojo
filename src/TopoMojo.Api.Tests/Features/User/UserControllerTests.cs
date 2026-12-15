@@ -545,6 +545,8 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
     [Fact]
     public async Task GetAppVersionInfo_answers_no_version_info_when_none_is_set()
     {
+        // The route reads the process's own COMMIT variable, which the host can't be given apart from it.
+        Assert.SkipWhen(Environment.GetEnvironmentVariable("COMMIT") is not null, "COMMIT is set for this test run.");
         var actor = await Actor().SeedAsync(Ct);
 
         var info = await Read<AppVersionInfo>(await Client(actor).GetAsync("api/version", Ct));

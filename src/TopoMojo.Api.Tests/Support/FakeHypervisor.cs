@@ -247,7 +247,6 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     public Task<VmOptions> GetAllIsoOptions() => Record(nameof(GetAllIsoOptions), () =>
         Task.FromResult(new VmOptions { Iso = [.. _isos.Values.SelectMany(x => x).Distinct()], Net = [] }));
 
-    /// <summary>A hypervisor with no hosts: no test yet arranges capacity.</summary>
     /// <summary>
     /// One fixed node. The API caches these figures for every test on the host, so they never change.
     /// </summary>

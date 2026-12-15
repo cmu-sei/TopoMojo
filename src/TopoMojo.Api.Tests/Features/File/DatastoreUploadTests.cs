@@ -4,6 +4,7 @@
 #nullable disable
 
 using System.IO;
+using DiscUtils.Iso9660;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
@@ -64,6 +65,16 @@ public class DatastoreUploadTests(DatabaseFixture fixture, DatastoreUploadFactor
         await AssertStatus(HttpStatusCode.OK, response);
         var upload = Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), workspace.Id));
         Assert.Equal($"[topomojo] iso/{workspace.Id}/notes.txt.iso", upload.Args[0]);
+        using var iso = new MemoryStream(Hypervisor.UploadedTo($"[topomojo] iso/{workspace.Id}/notes.txt.iso"));
+        using var reader = new CDReader(iso, true);
+        string entry = Assert.Single(reader.GetFiles("\\"));
+        Assert.Equal("notes.txt", entry.TrimStart('\\').Split(';')[0]);
+        using (var file = reader.OpenFile(entry, FileMode.Open))
+        using (var copy = new MemoryStream())
+        {
+            file.CopyTo(copy);
+            Assert.Equal(Content, copy.ToArray());
+        }
         Assert.Empty(FilesUnder(StagingDir(workspace.Id, editor)));
     }
 

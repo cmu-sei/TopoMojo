@@ -53,7 +53,7 @@ public class GamespaceGradingTests(DatabaseFixture fixture, TopoMojoAppFactory f
         var (_, gamespace) = await SeedGamespace();
         var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
 
-        await Submit(player, TestData.Submission(gamespace.Id, 0, "nope"));
+        await AssertStatus(HttpStatusCode.OK, await Submit(player, TestData.Submission(gamespace.Id, 0, "nope")));
 
         var stored = await StoredGamespace(gamespace.Id);
         var spec = TestData.StoredChallenge(stored);

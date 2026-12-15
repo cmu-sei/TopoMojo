@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
+using Microsoft.Extensions.Configuration.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using TopoMojo.Api.Data;
@@ -111,6 +112,27 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
         ["Logging:LogLevel:Microsoft.AspNetCore"] = "Warning",
     };
 
+    /// <summary>Every value of <paramref name="root"/> as its providers other than environment variables give it.</summary>
+    private static Dictionary<string, string> WithoutEnvironment(IConfigurationRoot root)
+    {
+        var providers = root.Providers.Where(p => p is not EnvironmentVariablesConfigurationProvider).Reverse().ToArray();
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (key, _) in root.AsEnumerable())
+        {
+            foreach (var provider in providers)
+            {
+                if (provider.TryGet(key, out string value))
+                {
+                    values[key] = value;
+                    break;
+                }
+            }
+        }
+
+        return values;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -125,10 +147,17 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
 
         builder.ConfigureAppConfiguration(configuration =>
         {
-            // A setting in the shell that runs the tests (Core__..., FileUpload__...) must not change what a
-            // test sees, so the host reads the application's own files and these settings only.
+            // A setting in the shell that runs the tests (Core__..., DOTNET_Core__..., FileUpload__...) must not
+            // change what a test sees, so the host reads the application's own files and these settings only.
             foreach (var source in configuration.Sources.OfType<EnvironmentVariablesConfigurationSource>().ToList())
                 configuration.Sources.Remove(source);
+
+            // The host's own configuration, chained in, reads DOTNET_ variables; keep the rest of it.
+            for (int i = 0; i < configuration.Sources.Count; i++)
+            {
+                if (configuration.Sources[i] is ChainedConfigurationSource { Configuration: IConfigurationRoot host })
+                    configuration.Sources[i] = new MemoryConfigurationSource { InitialData = WithoutEnvironment(host) };
+            }
 
             configuration.AddInMemoryCollection(settings);
         });

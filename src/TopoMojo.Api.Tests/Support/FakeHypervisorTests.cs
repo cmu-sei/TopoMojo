@@ -124,13 +124,16 @@ public class FakeHypervisorTests
     }
 
     [Fact]
-    public async Task An_injected_failure_is_thrown_for_its_key_only()
+    public async Task An_injected_failure_comes_back_as_a_faulted_task_for_its_key_only()
     {
         var fake = new FakeHypervisor(HypervisorFlavor.VSphere);
         string tag = TestData.NewId();
         fake.FailWhen(nameof(IHypervisorService.DeleteAll), tag, new InvalidOperationException("boom"));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => fake.DeleteAll(tag));
+        // As from the real async services: the call returns, and the task it returns is faulted.
+        var failed = fake.DeleteAll(tag);
+        Assert.True(failed.IsFaulted);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failed);
         await fake.DeleteAll(TestData.NewId());
 
         Assert.Equal(2, fake.Calls.Count(c => c.Method == nameof(IHypervisorService.DeleteAll)));

@@ -412,7 +412,9 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
 
         Assert.Equal(workspace.Id, capacity.WorkspaceId);
         Assert.Empty(capacity.Nodes);
-        Assert.Null(capacity.MemoryTotalMb);
+        Assert.Equal(
+            ((long?)null, (long?)null, (int?)null, (double?)null),
+            (capacity.MemoryTotalMb, capacity.MemoryFreeMb, capacity.CpuCores, capacity.CpuUsagePercent));
     }
 
     [Fact]
@@ -424,7 +426,9 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var capacity = await Read<WorkspaceCapacity>(await Client(admin).GetAsync($"api/workspace/{workspace.Id}/capacity", Ct));
 
         Assert.Equal(FakeHypervisor.CapacityNodeId, Assert.Single(capacity.Nodes).Id);
-        Assert.NotNull(capacity.MemoryTotalMb);
+        Assert.Equal((65536L, 16), (capacity.MemoryTotalMb, capacity.CpuCores));
+        Assert.NotNull(capacity.MemoryFreeMb);
+        Assert.NotNull(capacity.CpuUsagePercent);
     }
 
     [Fact]

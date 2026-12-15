@@ -58,6 +58,7 @@ public abstract partial class ApiTestBase
         var client = NewClient();
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, actor.Id);
         var login = await client.PostAsync("api/user/login", null, Ct);
+        await AssertStatus(System.Net.HttpStatusCode.OK, login);
         string cookie = MksCookie(login);
         Assert.NotNull(cookie);
 

@@ -81,7 +81,7 @@ public class NetworkIsolationExemptionTests(DatabaseFixture fixture, NetworkIsol
     {
         var (_, vm, builder) = await SeedPlayedVm(UserRole.Builder);
 
-        await ChangeNet(builder, vm, "bridge-net");
+        await AssertStatus(HttpStatusCode.OK, await ChangeNet(builder, vm, "bridge-net"));
 
         Assert.True((bool)Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.ChangeConfiguration), vm.Id)).Args[2]);
     }
@@ -91,7 +91,7 @@ public class NetworkIsolationExemptionTests(DatabaseFixture fixture, NetworkIsol
     {
         var (gamespace, vm, player) = await SeedPlayedVm();
 
-        await ChangeNet(player, vm, $"lan#{gamespace.Id}");
+        await AssertStatus(HttpStatusCode.OK, await ChangeNet(player, vm, $"lan#{gamespace.Id}"));
 
         Assert.False((bool)Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.ChangeConfiguration), vm.Id)).Args[2]);
     }
