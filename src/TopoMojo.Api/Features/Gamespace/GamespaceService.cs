@@ -326,9 +326,10 @@ namespace TopoMojo.Api.Services
 
                 if (IsoPathRule.ExpansionMoves(rawIso, expanded.Challenge.Iso.File))
                 {
+                    // the expanded path isn't logged: transforms can hold secrets such as the grader key
                     Logger.LogWarning(
-                        "gamespace {id}: transforms move the challenge ISO path {raw} to {iso}; it gets no challenge ISO",
-                        gamespace.Id, rawIso, expanded.Challenge.Iso.File);
+                        "gamespace {id}: transforms move the challenge ISO path {raw} out of its folder; it gets no challenge ISO",
+                        gamespace.Id, rawIso);
 
                     expanded.Challenge.Iso.File = "";
                     gamespace.Challenge = JsonSerializer.Serialize(expanded, JsonOptions);
