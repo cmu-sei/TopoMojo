@@ -80,6 +80,7 @@ public sealed class IsoPathRuleTests
     [InlineData(WorkspaceId + "/../" + OtherId + "/answers.iso")]
     [InlineData(WorkspaceId + "\\..\\" + OtherId + "\\answers.iso")]
     [InlineData("[iso]../" + OtherId + "/answers.iso")]
+    [InlineData(WorkspaceId + "/[iso] ../" + OtherId + "/answers.iso")]
     public void Deploy_drops_a_path_with_a_parent_segment_and_warns(string path)
     {
         var logger = new RecordingLogger();
@@ -93,6 +94,7 @@ public sealed class IsoPathRuleTests
     [Theory]
     [InlineData(WorkspaceId + "/tools.iso")]
     [InlineData("00000000-0000-0000-0000-000000000000/public.iso")]
+    [InlineData(WorkspaceId + "/media]../tools.iso")]
     [InlineData("")]
     public void Deploy_keeps_a_path_in_the_folders_without_a_warning(string path)
     {
