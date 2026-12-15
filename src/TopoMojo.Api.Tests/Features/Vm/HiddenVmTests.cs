@@ -183,6 +183,18 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
         await AssertReached("stop", response, vm, gamespace.Id);
     }
 
+    [Fact]
+    public async Task An_observer_is_refused_a_vm_of_a_gamespace_whose_workspace_was_deleted_and_still_lists_vms()
+    {
+        var (_, vm, _) = await SeedOrphanedGamespace();
+        var observer = await Actor().WithRole(UserRole.Observer).WithScope(Audience).SeedAsync(Ct);
+
+        await AssertForbidden(() => Client(observer).GetAsync($"api/vm/{vm.Id}", Ct));
+
+        var listed = await Read<HypervisorVm[]>(await Client(observer).GetAsync("api/vms", Ct));
+        Assert.DoesNotContain(listed, v => v.Id == vm.Id);
+    }
+
     [Theory]
     [MemberData(nameof(Routes))]
     public async Task An_administrator_reaches_a_hidden_vm(string route)
