@@ -133,8 +133,9 @@ public class FakeHypervisorTests
         var actual = await fake.Display(id);
 
         Assert.Equal(
-            (expected.Id, expected.Name, expected.IsolationId, expected.Url, expected.Ticket, expected.State, expected.Error, expected.Activity?.Kind),
-            (actual.Id, actual.Name, actual.IsolationId, actual.Url, actual.Ticket, actual.State, actual.Error, actual.Activity?.Kind));
+            (expected.Id, expected.Name, expected.IsolationId, expected.Url, expected.Ticket, expected.State, expected.Error),
+            (actual.Id, actual.Name, actual.IsolationId, actual.Url, actual.Ticket, actual.State, actual.Error));
+        Assert.Equivalent(expected.Activity, actual.Activity, strict: true);
     }
 
     [Fact]

@@ -116,7 +116,7 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
     /// Every value of <paramref name="root"/> as its providers other than environment variables give it,
     /// looking through chained configuration (where the web host adds its ASPNETCORE_ variables) too.
     /// </summary>
-    private static Dictionary<string, string> WithoutEnvironment(IConfigurationRoot root)
+    internal static Dictionary<string, string> WithoutEnvironment(IConfigurationRoot root)
     {
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -128,8 +128,12 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
 
             if (provider is ChainedConfigurationProvider { Configuration: IConfigurationRoot inner })
             {
+                // As ChainedConfigurationProvider reads it: an empty value there doesn't hide an earlier one.
                 foreach (var (key, value) in WithoutEnvironment(inner))
-                    values[key] = value;
+                {
+                    if (!string.IsNullOrEmpty(value))
+                        values[key] = value;
+                }
                 continue;
             }
 
