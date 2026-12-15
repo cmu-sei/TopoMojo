@@ -86,6 +86,17 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
         Assert.Null(await StoredIdpRole(user.Id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_administrator_role_the_identity_provider_took_away_is_gone_on_the_next_sign_in(bool otherRoles)
+    {
+        var user = await Actor().WithIdpRole(UserRole.Administrator).SeedAsync(Ct);
+        var client = otherRoles ? UserClientWithIdpRoles(user, "user") : Client(user);
+
+        await AssertStatus(HttpStatusCode.Forbidden, await client.GetAsync("api/users", Ct));
+    }
+
     /// <summary>A caller with no user row still takes the identity provider's role.</summary>
     [Fact]
     public async Task An_unregistered_caller_with_the_idp_administrator_role_is_an_administrator()

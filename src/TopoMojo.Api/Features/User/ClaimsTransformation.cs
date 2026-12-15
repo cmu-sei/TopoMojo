@@ -179,7 +179,8 @@ public class UserClaimsTransformation
         }
 
 
-        var effectiveRole = UserService.ResolveEffectiveRole([.. idpResolvedRoles, user.Role]);
+        // combine with the app role, not user.Role: that already holds the identity provider's previous role
+        var effectiveRole = UserService.ResolveEffectiveRole([.. idpResolvedRoles, user.AppRole]);
         logger.LogInformation("User {userId} effective role resolved as {role}", user.Id, effectiveRole);
         return effectiveRole;
     }
