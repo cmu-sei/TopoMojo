@@ -233,8 +233,29 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         Task.FromResult(new VmOptions { Iso = [.. _isos.Values.SelectMany(x => x).Distinct()], Net = [] }));
 
     /// <summary>A hypervisor with no hosts: no test yet arranges capacity.</summary>
+    /// <summary>
+    /// One fixed node. The API caches these figures for every test on the host, so they never change.
+    /// </summary>
     public Task<HypervisorCapacity> GetCapacity() => Record(nameof(GetCapacity), () =>
-        Task.FromResult(new HypervisorCapacity { Provider = "fake", AsOf = DateTimeOffset.UtcNow }));
+        Task.FromResult(new HypervisorCapacity
+        {
+            Provider = "fake",
+            AsOf = DateTimeOffset.UtcNow,
+            Nodes = [new HypervisorCapacityNode
+            {
+                Id = CapacityNodeId,
+                Name = CapacityNodeId,
+                Group = CapacityNodeId,
+                Available = true,
+                MemoryTotalMb = 65536,
+                MemoryUsedMb = 16384,
+                CpuCores = 16
+            }],
+            Groups = [new HypervisorCapacityGroup { Id = CapacityNodeId, Name = CapacityNodeId }]
+        }));
+
+    /// <summary>The id, name and group of the one node <see cref="GetCapacity"/> reports.</summary>
+    public const string CapacityNodeId = "fake-host";
 
     public Task<TemplateSourceOptions> GetTemplateSourceOptions() => Record(nameof(GetTemplateSourceOptions), () =>
         Task.FromResult(new TemplateSourceOptions

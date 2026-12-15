@@ -166,11 +166,11 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
     }
 
     /// <summary>
-    /// Paging is applied before the name order, so <c>take=1</c> returns the first row stored, not the first
-    /// name.
+    /// Paging is applied before the name order, so which of the matching users a page holds is up to the
+    /// database; only the page size is fixed.
     /// </summary>
     [Fact]
-    public async Task ListUsers_take_pages_in_storage_order_rather_than_by_name()
+    public async Task ListUsers_take_limits_the_page_to_that_many_matching_users()
     {
         var admin = await Admin();
         string term = TestData.Short();
@@ -179,7 +179,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
 
         var names = await ListedNames(admin, $"term={term}&take=1");
 
-        Assert.Equal([$"Zed {term}"], names);
+        Assert.Contains(Assert.Single(names), new[] { $"Zed {term}", $"Abe {term}" });
     }
 
     [Fact]
@@ -529,13 +529,17 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
     [Fact]
     public async Task A_ticket_authenticates_as_the_user_it_was_issued_to()
     {
-        var actor = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        var (_, gamespace) = await SeedGamespace();
+        var actor = await Actor().WithRole(UserRole.Creator).PlayerOn(gamespace.Id).SeedAsync(Ct);
         string ticket = await UserTicket(actor);
 
         var response = await NewClient().PostAsync($"api/user/login?access_token={ticket}", null, Ct);
 
         await AssertStatus(HttpStatusCode.OK, response);
-        Assert.NotNull(MksCookie(response));
+        string cookie = MksCookie(response);
+        Assert.NotNull(cookie);
+        var state = await Read<GameState>(await CookieClient(cookie.Split(';').First()).GetAsync($"api/gamespace/{gamespace.Id}", Ct));
+        Assert.Equal(gamespace.Id, state.Id);
     }
 
     [Fact]

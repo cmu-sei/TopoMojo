@@ -400,6 +400,42 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         await AssertForbidden(() => Client(viewer).GetAsync($"api/workspace/{workspace.Id}/stats", Ct), workspace.Id);
     }
 
+    // GET api/workspace/{id}/capacity: CanEdit; per-host figures for an administrator only.
+
+    [Fact]
+    public async Task Capacity_is_allowed_for_an_editor_without_the_per_host_figures()
+    {
+        var workspace = await SeedWorkspace();
+        var editor = await Worker(workspace.Id, Permission.Editor);
+
+        var capacity = await Read<WorkspaceCapacity>(await Client(editor).GetAsync($"api/workspace/{workspace.Id}/capacity", Ct));
+
+        Assert.Equal(workspace.Id, capacity.WorkspaceId);
+        Assert.Empty(capacity.Nodes);
+        Assert.Null(capacity.MemoryTotalMb);
+    }
+
+    [Fact]
+    public async Task Capacity_holds_the_per_host_figures_for_an_administrator()
+    {
+        var workspace = await SeedWorkspace();
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var capacity = await Read<WorkspaceCapacity>(await Client(admin).GetAsync($"api/workspace/{workspace.Id}/capacity", Ct));
+
+        Assert.Equal(FakeHypervisor.CapacityNodeId, Assert.Single(capacity.Nodes).Id);
+        Assert.NotNull(capacity.MemoryTotalMb);
+    }
+
+    [Fact]
+    public async Task Capacity_is_forbidden_for_a_worker_without_edit()
+    {
+        var workspace = await SeedWorkspace();
+        var viewer = await Worker(workspace.Id, Permission.None);
+
+        await AssertForbidden(() => Client(viewer).GetAsync($"api/workspace/{workspace.Id}/capacity", Ct), workspace.Id);
+    }
+
     // W11 GET api/workspace/{id}/templates: CanEdit.
 
     [Fact]
@@ -583,6 +619,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
     [InlineData("GET", "api/workspace/{0}/nets")]
     [InlineData("GET", "api/workspace/{0}/stats")]
     [InlineData("GET", "api/workspace/{0}/templates")]
+    [InlineData("GET", "api/workspace/{0}/capacity")]
     [InlineData("DELETE", "api/workspace/{0}/games")]
     [InlineData("PUT", "api/workspace/{0}/invite")]
     [InlineData("GET", "api/challenge/{0}")]

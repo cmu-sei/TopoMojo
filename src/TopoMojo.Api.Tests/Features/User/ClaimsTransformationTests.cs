@@ -218,6 +218,7 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
             ServiceAccountClientId = clientId,
             Role = UserRole.Disabled
         }), Ct));
+        Assert.Equal(UserRole.Disabled, (await ReadBack(db => db.Users.FindAsync([account.Id], Ct).AsTask())).Role);
 
         var me = await Read<UserModel>(await service.GetAsync("api/user", Ct));
         Assert.Equal(UserRole.Creator, me.Role);
@@ -231,6 +232,7 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
         await AssertStatus(HttpStatusCode.OK, await Client(admin).GetAsync("api/users", Ct));
 
         await AssertStatus(HttpStatusCode.OK, await Client(admin).DeleteAsync($"api/user/{admin.Id}", Ct));
+        Assert.Null(await ReadBack(db => db.Users.FindAsync([admin.Id], Ct).AsTask()));
 
         await AssertStatus(HttpStatusCode.OK, await Client(admin).GetAsync("api/users", Ct));
     }

@@ -4,6 +4,7 @@
 #nullable disable
 
 using System;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -35,6 +36,7 @@ public class AdminControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fa
     [InlineData("POST", "api/admin/download")]
     [InlineData("POST", "api/admin/upload")]
     [InlineData("GET", "api/admin/live")]
+    [InlineData("GET", "api/admin/capacity")]
     [InlineData("POST", "api/admin/janitor")]
     [InlineData("POST", "api/admin/janitor/idlewsvms")]
     [InlineData("GET", "api/admin/log")]
@@ -110,13 +112,29 @@ public class AdminControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fa
     }
 
     [Fact]
-    public async Task Live_lists_the_hub_connections()
+    public async Task Live_lists_a_hub_connection_that_listens_on_a_channel()
+    {
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        var workspace = TestData.Workspace();
+        await Seed(workspace);
+        var listener = await Actor().WorkerOn(workspace.Id).SeedAsync(Ct);
+        await using var hub = HubConnectionFor($"hub?access_token={await UserTicket(listener)}");
+        await hub.StartAsync(Ct);
+        await hub.InvokeAsync("Listen", workspace.Id, Ct);
+
+        var connections = await Read<CachedConnection[]>(await Client(admin).GetAsync("api/admin/live", Ct));
+
+        Assert.Contains((listener.Id, listener.Name, workspace.Id), connections.Select(c => (c.ProfileId, c.ProfileName, c.Room)));
+    }
+
+    [Fact]
+    public async Task Capacity_answers_the_hypervisors_figures_to_an_administrator()
     {
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
 
-        var response = await Client(admin).GetAsync("api/admin/live", Ct);
+        var capacity = await Read<HypervisorCapacity>(await Client(admin).GetAsync("api/admin/capacity", Ct));
 
-        Assert.NotNull(await Read<CachedConnection[]>(response));
+        Assert.Equal(("fake", FakeHypervisor.CapacityNodeId), (capacity.Provider, Assert.Single(capacity.Nodes).Id));
     }
 
     [Fact]
