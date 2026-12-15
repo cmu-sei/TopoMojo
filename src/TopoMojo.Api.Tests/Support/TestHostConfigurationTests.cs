@@ -23,20 +23,32 @@ public class TestHostConfigurationTests
         {
             // Shaped like the web host's: settings in memory, beside prefixed variables, chained into the host's.
             var web = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string> { ["contentRoot"] = "/app" })
+                .AddInMemoryCollection(new Dictionary<string, string>
+                {
+                    ["contentRoot"] = "/app",
+                    // Empty and null in the chained root: ChainedConfigurationProvider doesn't let them hide the outer values.
+                    ["Core:Empty"] = "",
+                    ["Core:Null"] = null,
+                })
                 .AddEnvironmentVariables(prefix)
                 .Build();
             web["environment"] = "Production";
             var host = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string> { ["Core:Kept"] = "kept" })
+                .AddInMemoryCollection(new Dictionary<string, string>
+                {
+                    ["Core:Kept"] = "kept",
+                    ["Core:Empty"] = "outer",
+                    ["Core:Null"] = "outer",
+                })
                 .AddConfiguration(web)
                 .Build();
-            Assert.Equal("from-the-shell", host["Core:Leaked"]);
+            Assert.Equal(("from-the-shell", "outer", "outer"), (host["Core:Leaked"], host["Core:Empty"], host["Core:Null"]));
 
             var values = TopoMojoAppFactory.WithoutEnvironment(host);
 
             Assert.False(values.ContainsKey("Core:Leaked"));
             Assert.Equal(("kept", "/app", "Production"), (values["Core:Kept"], values["contentRoot"], values["environment"]));
+            Assert.Equal(("outer", "outer"), (values["Core:Empty"], values["Core:Null"]));
         }
         finally
         {
