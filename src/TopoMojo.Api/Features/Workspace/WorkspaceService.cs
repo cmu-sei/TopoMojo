@@ -320,7 +320,7 @@ namespace TopoMojo.Api.Services
         private static string[] IsoFiles(ChallengeSpec spec)
         {
             return [.. (spec?.Variants ?? [])
-                .Select(v => v.Iso?.File)
+                .Select(v => v?.Iso?.File)
                 .Append(spec?.Challenge?.Iso?.File)
                 .Where(f => f.NotEmpty())];
         }

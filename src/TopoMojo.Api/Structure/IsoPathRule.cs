@@ -30,36 +30,44 @@ namespace TopoMojo.Api.Extensions
         /// </summary>
         public static bool HasParentSegment(string path)
         {
+            return IsParentIn(path) || IsParentIn(Kept(path));
+        }
+
+        /// <summary>What the hypervisor keeps of <paramref name="path"/>: what follows a <c>[datastore]</c> name.</summary>
+        private static string Kept(string path)
+        {
             int open = path.IndexOf('[');
             int close = path.IndexOf(']');
-            string kept = open >= 0 && close > open ? path[(close + 1)..] : path;
 
-            return IsParentIn(path) || IsParentIn(kept);
+            return open >= 0 && close > open ? path[(close + 1)..].Trim() : path;
         }
 
         private static bool IsParentIn(string path) =>
             path.Split('/', '\\').Any(segment => segment.Trim() == "..");
 
         /// <summary>
-        /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere: it gained a datastore
-        /// (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment; or, when its first folder held no
-        /// transform, it now names a different first folder; or, when a transform fills in the folder, that
-        /// folder isn't <paramref name="workspaceId"/>'s or the public folder.
+        /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere. It moved if it gained a
+        /// datastore (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment. Otherwise, in the part the
+        /// hypervisor keeps: when the first folder held no transform, it moved if that folder changed; when a
+        /// transform fills in the folder, it moved unless the folder is the public folder or one of
+        /// <paramref name="folders"/>.
         /// </summary>
-        public static bool ExpansionMoves(string raw, string expanded, string workspaceId)
+        public static bool ExpansionMoves(string raw, string expanded, params string[] folders)
         {
             if (string.IsNullOrEmpty(expanded) || expanded == raw)
                 return false;
 
-            int slash = raw.IndexOf('/');
-            bool fixedFolder = slash > 0 && !raw[..slash].Contains("##");
+            string rawKept = Kept(raw);
+            string expandedKept = Kept(expanded);
+            int slash = rawKept.IndexOf('/');
+            bool fixedFolder = slash > 0 && !rawKept[..slash].Contains("##");
 
             return Count(expanded, '[') > Count(raw, '[')
                 || Count(expanded, '\\') > Count(raw, '\\')
                 || (expanded.StartsWith('/') && !raw.StartsWith('/'))
                 || (HasParentSegment(expanded) && !HasParentSegment(raw))
-                || (fixedFolder && !expanded.StartsWith(raw[..(slash + 1)]))
-                || (!fixedFolder && !IsInFolder(expanded, workspaceId));
+                || (fixedFolder && !expandedKept.StartsWith(rawKept[..(slash + 1)]))
+                || (!fixedFolder && !IsInFolder(expandedKept, folders));
         }
 
         private static int Count(string value, char c) => value.Count(x => x == c);

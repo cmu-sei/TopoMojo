@@ -490,8 +490,9 @@ namespace TopoMojo.Api.Services
         }
 
         /// <summary>
-        /// The ISO path to mount at deploy. A stored path outside <paramref name="workspaceId"/>'s folder and
-        /// the public folder still deploys, with a warning; a path with a <c>..</c> segment is not mounted.
+        /// The ISO path to mount at deploy. A stored path outside <paramref name="workspaceId"/>'s folder, the
+        /// VM's own (<paramref name="isolationTag"/>) folder and the public folder still deploys, with a warning; a
+        /// path with a <c>..</c> segment is not mounted.
         /// </summary>
         internal static string CheckDeployIso(ILogger logger, string iso, string workspaceId, string vmName, string isolationTag)
         {
@@ -506,7 +507,7 @@ namespace TopoMojo.Api.Services
                 return "";
             }
 
-            if (!IsoPathRule.IsInFolder(iso, workspaceId))
+            if (!IsoPathRule.IsInFolder(iso, workspaceId, isolationTag))
             {
                 logger.LogWarning(
                     "vm {vmName}#{isolationTag} has ISO path {iso} outside its workspace's ISO folder and the public folder",

@@ -263,16 +263,21 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         Assert.Equal(path, await StoredChallengeIsoNamed(name));
     }
 
-    /// <summary>A challenge that isn't a spec names no ISO; it is stored as it was before the ISO rule.</summary>
-    [Fact]
-    public async Task Workspace_create_stores_a_challenge_that_is_not_a_spec()
+    /// <summary>
+    /// A challenge that isn't a spec, or whose variant is missing, names no ISO; it is stored as it was before
+    /// the ISO rule.
+    /// </summary>
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"variants\":[null]}")]
+    public async Task Workspace_create_stores_a_challenge_that_is_not_a_spec(string challenge)
     {
         var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
         string name = $"iso-{TestData.NewId()}";
 
-        await AssertStatus(HttpStatusCode.OK, await Client(creator).PostAsync("api/workspace", Body(new NewWorkspace { Name = name, Challenge = "{not json" }), Ct));
+        await AssertStatus(HttpStatusCode.OK, await Client(creator).PostAsync("api/workspace", Body(new NewWorkspace { Name = name, Challenge = challenge }), Ct));
 
-        Assert.True(await WorkspaceNamed(name));
+        Assert.Equal(challenge, await ReadBack(db => db.Workspaces.Where(w => w.Name == name).Select(w => w.Challenge).SingleAsync(Ct)));
     }
 
     // VM change
@@ -453,6 +458,22 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         Assert.Equal($"{workspace.Id}/b.iso", iso);
     }
 
+    /// <summary>A transform may fill in the folder with the gamespace's own id, for an ISO staged there.</summary>
+    [Fact]
+    public async Task Registration_keeps_a_challenge_iso_a_transform_puts_in_the_gamespaces_folder()
+    {
+        var workspace = TestData.Workspace(audience: "everyone");
+        var spec = ChallengeWithIso("##gs##/staged.iso");
+        spec.Transforms = [new StringKeyValue { Key = "gs", Value = "id" }];
+        workspace.Challenge = JsonSerializer.Serialize(spec, TestData.ChallengeJson);
+        await Seed(workspace, TestData.Template(workspace.Id, name: "kali"));
+        var player = await Actor().SeedAsync(Ct);
+
+        var state = await Read<GameState>(await Client(player).PostAsync("api/gamespace", Body(TestData.Registration(workspace.Id)), Ct));
+
+        Assert.Equal($"{state.Id}/staged.iso", TestData.StoredChallenge(await StoredGamespace(state.Id)).Challenge.Iso.File);
+    }
+
     [Fact]
     public async Task Registration_drops_a_challenge_iso_a_transform_moves_to_another_folder()
     {
@@ -497,7 +518,7 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
     [Fact]
     public async Task Registration_fills_in_a_transform_value_unchanged()
     {
-        const string url = "https://grader.test/api/grade?a=1&b=<2>+c é";
+        const string url = "https://grader.test/api/grade?a=1&b=<2>+c é \\share \"quoted\"";
 
         var iso = await RegisterWithGraderUrlInTargets(url);
 
@@ -529,6 +550,7 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
 
         var deploy = Hypervisor.CallsTo(nameof(IHypervisorService.Deploy), state.Id).Last();
         var disk = ((DeploymentContext)deploy.Args[0]).Templates.Single(t => t.Name == "kali").Disks.Single();
+        Assert.Equal($"lsilogic{registration.GraderUrl}", disk.Controller);
         Assert.Contains(workspace.Id, disk.Path);
         Assert.DoesNotContain(other, disk.Path);
     }

@@ -324,7 +324,7 @@ namespace TopoMojo.Api.Services
             {
                 var expanded = JsonSerializer.Deserialize<ChallengeSpec>(gamespace.Challenge, JsonOptions);
 
-                if (IsoPathRule.ExpansionMoves(rawIso, expanded.Challenge.Iso.File, ctx.Workspace.Id))
+                if (IsoPathRule.ExpansionMoves(rawIso, expanded.Challenge.Iso.File, ctx.Workspace.Id, gamespace.Id))
                 {
                     // the expanded path isn't logged: transforms can hold secrets such as the grader key
                     Logger.LogWarning(
