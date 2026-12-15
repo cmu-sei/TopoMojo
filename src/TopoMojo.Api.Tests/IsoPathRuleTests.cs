@@ -13,7 +13,6 @@ public sealed class IsoPathRuleTests
 {
     private const string WorkspaceId = "11111111111111111111111111111111";
     private const string OtherId = "22222222222222222222222222222222";
-    private const string GamespaceId = "33333333333333333333333333333333";
 
     [Theory]
     [InlineData(WorkspaceId + "/tools.iso")]
@@ -48,14 +47,23 @@ public sealed class IsoPathRuleTests
     [InlineData(WorkspaceId + "/tools-##n##.iso", WorkspaceId + "/tools-2.iso")]
     [InlineData("[iso] " + WorkspaceId + "/##iso##", "[iso] " + WorkspaceId + "/b.iso")]
     [InlineData("##folder##/tools.iso", WorkspaceId + "/tools.iso")]
-    [InlineData("##id##/tools.iso", GamespaceId + "/tools.iso")]
     [InlineData("media/[iso] " + WorkspaceId + "/##iso##", "media/[iso] " + WorkspaceId + "/b.iso")]
     [InlineData("##folder##/tools.iso", "00000000-0000-0000-0000-000000000000/tools.iso")]
     [InlineData(WorkspaceId + "/tools.iso", WorkspaceId + "/tools.iso")]
     [InlineData(WorkspaceId + "/##iso##", "")]
     public void A_transform_that_fills_in_the_path_inside_its_folder_does_not_move_it(string raw, string expanded)
     {
-        Assert.False(IsoPathRule.ExpansionMoves(raw, expanded, WorkspaceId, GamespaceId));
+        Assert.False(IsoPathRule.ExpansionMoves(raw, expanded));
+    }
+
+    /// <summary>A transform that fills in the folder itself isn't checked: only older or admin-written paths have one.</summary>
+    [Theory]
+    [InlineData("##folder##/tools.iso", OtherId + "/tools.iso")]
+    [InlineData("##iso##", OtherId + "/answers.iso")]
+    [InlineData("[iso] ##folder##/tools.iso", "[iso] " + OtherId + "/tools.iso")]
+    public void A_transform_that_fills_in_the_folder_is_not_checked(string raw, string expanded)
+    {
+        Assert.False(IsoPathRule.ExpansionMoves(raw, expanded));
     }
 
     [Theory]
@@ -64,12 +72,9 @@ public sealed class IsoPathRuleTests
     [InlineData(WorkspaceId + "/##iso##", WorkspaceId + "/../" + OtherId + "/answers.iso")]
     [InlineData("##iso##", "/" + OtherId + "/answers.iso")]
     [InlineData("##folder##/tools.iso", "[iso] " + OtherId + "/tools.iso")]
-    [InlineData("##folder##/tools.iso", OtherId + "/tools.iso")]
-    [InlineData("##iso##", OtherId + "/answers.iso")]
-    [InlineData("media/[iso] ##folder##/tools.iso", "media/[iso] " + OtherId + "/tools.iso")]
     public void A_transform_that_moves_the_path_is_detected(string raw, string expanded)
     {
-        Assert.True(IsoPathRule.ExpansionMoves(raw, expanded, WorkspaceId, GamespaceId));
+        Assert.True(IsoPathRule.ExpansionMoves(raw, expanded));
     }
 
     [Fact]

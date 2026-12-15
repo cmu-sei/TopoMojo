@@ -46,19 +46,16 @@ namespace TopoMojo.Api.Extensions
             path.Split('/', '\\').Any(segment => segment.Trim() == "..");
 
         /// <summary>
-        /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere. It moved if it gained a
-        /// datastore (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment. Otherwise, in the part the
-        /// hypervisor keeps: when the first folder held no transform, it moved if that folder changed; when a
-        /// transform fills in the folder, it moved unless the folder is the public folder or one of
-        /// <paramref name="folders"/>.
+        /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere: it gained a datastore
+        /// (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment, or, when the first folder of the
+        /// part the hypervisor keeps held no transform, that folder changed.
         /// </summary>
-        public static bool ExpansionMoves(string raw, string expanded, params string[] folders)
+        public static bool ExpansionMoves(string raw, string expanded)
         {
             if (string.IsNullOrEmpty(expanded) || expanded == raw)
                 return false;
 
             string rawKept = Kept(raw);
-            string expandedKept = Kept(expanded);
             int slash = rawKept.IndexOf('/');
             bool fixedFolder = slash > 0 && !rawKept[..slash].Contains("##");
 
@@ -66,8 +63,7 @@ namespace TopoMojo.Api.Extensions
                 || Count(expanded, '\\') > Count(raw, '\\')
                 || (expanded.StartsWith('/') && !raw.StartsWith('/'))
                 || (HasParentSegment(expanded) && !HasParentSegment(raw))
-                || (fixedFolder && !expandedKept.StartsWith(rawKept[..(slash + 1)]))
-                || (!fixedFolder && !IsInFolder(expandedKept, folders));
+                || (fixedFolder && !Kept(expanded).StartsWith(rawKept[..(slash + 1)]));
         }
 
         private static int Count(string value, char c) => value.Count(x => x == c);
