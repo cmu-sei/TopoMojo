@@ -112,21 +112,31 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
         ["Logging:LogLevel:Microsoft.AspNetCore"] = "Warning",
     };
 
-    /// <summary>Every value of <paramref name="root"/> as its providers other than environment variables give it.</summary>
+    /// <summary>
+    /// Every value of <paramref name="root"/> as its providers other than environment variables give it,
+    /// looking through chained configuration (where the web host adds its ASPNETCORE_ variables) too.
+    /// </summary>
     private static Dictionary<string, string> WithoutEnvironment(IConfigurationRoot root)
     {
-        var providers = root.Providers.Where(p => p is not EnvironmentVariablesConfigurationProvider).Reverse().ToArray();
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (key, _) in root.AsEnumerable())
+        // In provider order, so a later provider's value wins as it does in the root.
+        foreach (var provider in root.Providers)
         {
-            foreach (var provider in providers)
+            if (provider is EnvironmentVariablesConfigurationProvider)
+                continue;
+
+            if (provider is ChainedConfigurationProvider { Configuration: IConfigurationRoot inner })
+            {
+                foreach (var (key, value) in WithoutEnvironment(inner))
+                    values[key] = value;
+                continue;
+            }
+
+            foreach (var (key, _) in root.AsEnumerable())
             {
                 if (provider.TryGet(key, out string value))
-                {
                     values[key] = value;
-                    break;
-                }
             }
         }
 

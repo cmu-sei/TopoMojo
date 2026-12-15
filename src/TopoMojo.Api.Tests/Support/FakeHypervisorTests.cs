@@ -115,7 +115,9 @@ public class FakeHypervisorTests
         var expected = await real.Load(id);
         var actual = await fake.Load(id);
 
-        Assert.Equal((expected is null, expected?.Id, expected?.HypervisorType), (actual is null, actual?.Id, actual?.HypervisorType));
+        Assert.Equal(
+            (expected is null, expected?.Id, expected?.Name, expected?.HypervisorType),
+            (actual is null, actual?.Id, actual?.Name, actual?.HypervisorType));
     }
 
     [Theory]
@@ -131,8 +133,8 @@ public class FakeHypervisorTests
         var actual = await fake.Display(id);
 
         Assert.Equal(
-            (expected.Id, expected.Name, expected.State, expected.Error, expected.Activity?.Kind),
-            (actual.Id, actual.Name, actual.State, actual.Error, actual.Activity?.Kind));
+            (expected.Id, expected.Name, expected.IsolationId, expected.Url, expected.Ticket, expected.State, expected.Error, expected.Activity?.Kind),
+            (actual.Id, actual.Name, actual.IsolationId, actual.Url, actual.Ticket, actual.State, actual.Error, actual.Activity?.Kind));
     }
 
     [Fact]

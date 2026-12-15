@@ -411,9 +411,9 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         id is null ? null : _vms.TryGetValue(id, out var vm) ? vm : _vms.Values.FirstOrDefault(v => v.Name == id);
 
     /// <summary>
-    /// A VM an operation acts on. The real services' <c>GetVmContext</c> throws
-    /// <c>InvalidOperationException("ResourceNotFound")</c> for an id or name they do not hold; only
-    /// <c>Load</c> answers without throwing (null on vSphere, a VM with no id on Proxmox).
+    /// A VM an operation acts on. For an id or name the fake doesn't hold, the operations that use this
+    /// throw <c>InvalidOperationException("ResourceNotFound")</c>, as vSphere's <c>GetVmContext</c> does;
+    /// <c>Load</c> and <c>Display</c> keep each provider's own answer instead.
     /// </summary>
     private Vm Require(string id) => Lookup(id) ?? throw new InvalidOperationException("ResourceNotFound");
 
