@@ -103,6 +103,16 @@ public sealed class IsoPathRuleTests
         Assert.Single(logger.At(LogLevel.Warning));
     }
 
+    [Fact]
+    public void Deploy_keeps_a_path_in_the_vms_own_folder_without_a_warning()
+    {
+        const string gamespaceId = "33333333333333333333333333333333";
+        var logger = new RecordingLogger();
+
+        Assert.Equal($"{gamespaceId}/staged.iso", TemplateService.CheckDeployIso(logger, $"{gamespaceId}/staged.iso", WorkspaceId, "vm", gamespaceId));
+        Assert.DoesNotContain(logger.Entries, e => e.Level >= LogLevel.Warning);
+    }
+
     [Theory]
     [InlineData(WorkspaceId + "/tools.iso")]
     [InlineData("00000000-0000-0000-0000-000000000000/public.iso")]
