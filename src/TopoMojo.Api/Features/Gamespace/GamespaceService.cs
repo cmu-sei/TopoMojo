@@ -567,11 +567,12 @@ namespace TopoMojo.Api.Services
                 if (template.Variant > 0 && template.Name.EndsWith($"_v{template.Variant}"))
                     template.Name = template.Name[..template.Name.LastIndexOf('_')];
 
-                // apply template macro substitutions
+                // apply template macro substitutions; the detail is JSON, so a value is escaped to stay inside
+                // the string it fills in
                 foreach (var kvp in spec.Transforms)
                 {
                     template.Guestinfo = template.Guestinfo?.Replace($"##{kvp.Key}##", kvp.Value);
-                    template.Detail = template.Detail?.Replace($"##{kvp.Key}##", kvp.Value);
+                    template.Detail = template.Detail?.Replace($"##{kvp.Key}##", JsonEncodedText.Encode(kvp.Value ?? "").ToString());
                 }
 
                 // apply challenge iso

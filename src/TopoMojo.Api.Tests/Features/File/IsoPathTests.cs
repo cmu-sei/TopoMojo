@@ -504,6 +504,35 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         Assert.Equal($"kali {url}", iso.Targets);
     }
 
+    /// <summary>
+    /// A transform value filled into a template's detail (its VM definition, as JSON) stays inside the string
+    /// it fills in, so a grader url from the registration can't add a disk from another workspace.
+    /// </summary>
+    [Fact]
+    public async Task Deploy_keeps_a_transform_value_inside_the_template_detail_field_it_fills_in()
+    {
+        var workspace = TestData.Workspace(audience: "everyone");
+        var spec = TestData.Challenge(TestData.Question("a"));
+        spec.Transforms = [new StringKeyValue { Key = "u", Value = "grader_url" }];
+        workspace.Challenge = JsonSerializer.Serialize(spec, TestData.ChallengeJson);
+        var detail = JsonSerializer.Deserialize<VmTemplate>(TestData.VSphereDetail(workspace.Id, "kali"));
+        detail.Disks[0].Controller = "lsilogic##u##";
+        var kali = TestData.Template(workspace.Id, name: "kali", detail: JsonSerializer.Serialize(detail));
+        await Seed(workspace, kali);
+        var player = await Actor().SeedAsync(Ct);
+        var registration = TestData.Registration(workspace.Id);
+        string other = TestData.NewId();
+        registration.GraderUrl = $"\",\"path\":\"[ds] {other}/secret.vmdk";
+
+        var state = await Read<GameState>(await Client(player).PostAsync("api/gamespace", Body(registration), Ct));
+        await AssertStatus(HttpStatusCode.OK, await Client(player).PostAsync($"api/gamespace/{state.Id}/start", null, Ct));
+
+        var deploy = Hypervisor.CallsTo(nameof(IHypervisorService.Deploy), state.Id).Last();
+        var disk = ((DeploymentContext)deploy.Args[0]).Templates.Single(t => t.Name == "kali").Disks.Single();
+        Assert.Contains(workspace.Id, disk.Path);
+        Assert.DoesNotContain(other, disk.Path);
+    }
+
     [Fact]
     public async Task Gamespace_deploy_mounts_a_stored_iso_in_another_workspaces_folder()
     {
