@@ -92,7 +92,7 @@ namespace TopoMojo.Api.Controllers
             )) return Forbid();
 
             return Ok(
-                await workspaceService.Create(model, Actor.Id, Actor.Name, Actor.IsCreator)
+                await workspaceService.Create(model, Actor.Id, Actor.Name, Actor.IsCreator, Actor.IsAdmin)
             );
         }
 

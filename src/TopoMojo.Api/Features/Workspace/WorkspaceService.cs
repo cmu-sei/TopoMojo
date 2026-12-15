@@ -151,8 +151,9 @@ namespace TopoMojo.Api.Services
         /// <param name="subjectId"></param>
         /// <param name="subjectName"></param>
         /// <param name="sudo"></param>
+        /// <param name="admin">An administrator's challenge may name ISOs in any folder.</param>
         /// <returns>Workspace</returns>
-        public async Task<Workspace> Create(NewWorkspace model, string subjectId, string subjectName, bool sudo = false)
+        public async Task<Workspace> Create(NewWorkspace model, string subjectId, string subjectName, bool sudo = false, bool admin = false)
         {
             var workspace = Mapper.Map<Data.Workspace>(model);
 
@@ -174,6 +175,13 @@ namespace TopoMojo.Api.Services
 
             if (workspace.TemplateLimit == 0)
                 workspace.TemplateLimit = CoreOptions.DefaultTemplateLimit;
+
+            // unless the caller is an administrator, a new workspace's challenge may name ISOs only in the
+            // public folder (its own folder is empty)
+            if (!admin && !string.IsNullOrWhiteSpace(workspace.Challenge)
+                && IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(workspace.Challenge, JsonOptions))
+                    .Any(file => !IsoPathRule.IsInFolder(file, workspace.Id)))
+                throw new ActionForbidden();
 
             workspace.Workers.Add(new Data.Worker
             {
@@ -268,7 +276,9 @@ namespace TopoMojo.Api.Services
 
             if (!sudo)
             {
-                var stored = IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(entity.Challenge ?? "{}", JsonOptions));
+                var stored = string.IsNullOrWhiteSpace(entity.Challenge)
+                    ? []
+                    : IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(entity.Challenge, JsonOptions));
 
                 if (IsoFiles(spec).Except(stored).Any(file => !IsoPathRule.IsInFolder(file, id)))
                     throw new ActionForbidden();

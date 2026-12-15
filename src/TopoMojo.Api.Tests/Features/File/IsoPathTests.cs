@@ -6,6 +6,7 @@
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using System.Threading.Tasks;
 using TopoMojo.Api.Models;
@@ -197,6 +198,64 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
 
         await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(editor, workspace, legacy));
+    }
+
+    [Fact]
+    public async Task Challenge_save_replaces_an_empty_stored_challenge()
+    {
+        var workspace = TestData.Workspace();
+        workspace.Challenge = "";
+        await Seed(workspace);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(editor, workspace, $"{workspace.Id}/tools.iso"));
+
+        Assert.Equal($"{workspace.Id}/tools.iso", await StoredChallengeIso(workspace.Id));
+    }
+
+    // Workspace create
+
+    private Task<HttpResponseMessage> CreateWorkspaceWithIso(TestActor caller, string name, string file) =>
+        Client(caller).PostAsync("api/workspace", Body(new NewWorkspace
+        {
+            Name = name,
+            Challenge = JsonSerializer.Serialize(ChallengeWithIso(file), TestData.ChallengeJson)
+        }), Ct);
+
+    private Task<bool> WorkspaceNamed(string name) =>
+        ReadBack(db => db.Workspaces.AnyAsync(w => w.Name == name, Ct));
+
+    [Fact]
+    public async Task Workspace_create_refuses_a_challenge_iso_outside_the_public_folder()
+    {
+        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        string name = $"iso-{TestData.NewId()}";
+
+        await AssertRefused(HttpStatusCode.BadRequest, "ActionForbidden", () => CreateWorkspaceWithIso(creator, name, $"{TestData.NewId()}/answers.iso"));
+
+        Assert.False(await WorkspaceNamed(name));
+    }
+
+    [Fact]
+    public async Task Workspace_create_accepts_a_challenge_iso_in_the_public_folder()
+    {
+        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        string name = $"iso-{TestData.NewId()}";
+
+        await AssertStatus(HttpStatusCode.OK, await CreateWorkspaceWithIso(creator, name, $"{Public}/tools.iso"));
+
+        Assert.True(await WorkspaceNamed(name));
+    }
+
+    [Fact]
+    public async Task Workspace_create_accepts_any_challenge_iso_from_an_administrator()
+    {
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+        string name = $"iso-{TestData.NewId()}";
+
+        await AssertStatus(HttpStatusCode.OK, await CreateWorkspaceWithIso(administrator, name, $"{TestData.NewId()}/answers.iso"));
+
+        Assert.True(await WorkspaceNamed(name));
     }
 
     // VM change
