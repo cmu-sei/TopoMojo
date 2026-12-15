@@ -46,12 +46,13 @@ public sealed class IsoPathRuleTests
     [InlineData(WorkspaceId + "/##iso##", WorkspaceId + "/sub/b.iso")]
     [InlineData(WorkspaceId + "/tools-##n##.iso", WorkspaceId + "/tools-2.iso")]
     [InlineData("[iso] " + WorkspaceId + "/##iso##", "[iso] " + WorkspaceId + "/b.iso")]
-    [InlineData("##folder##/tools.iso", OtherId + "/tools.iso")]
+    [InlineData("##folder##/tools.iso", WorkspaceId + "/tools.iso")]
+    [InlineData("##folder##/tools.iso", "00000000-0000-0000-0000-000000000000/tools.iso")]
     [InlineData(WorkspaceId + "/tools.iso", WorkspaceId + "/tools.iso")]
     [InlineData(WorkspaceId + "/##iso##", "")]
     public void A_transform_that_fills_in_the_path_inside_its_folder_does_not_move_it(string raw, string expanded)
     {
-        Assert.False(IsoPathRule.ExpansionMoves(raw, expanded));
+        Assert.False(IsoPathRule.ExpansionMoves(raw, expanded, WorkspaceId));
     }
 
     [Theory]
@@ -60,9 +61,11 @@ public sealed class IsoPathRuleTests
     [InlineData(WorkspaceId + "/##iso##", WorkspaceId + "/../" + OtherId + "/answers.iso")]
     [InlineData("##iso##", "/" + OtherId + "/answers.iso")]
     [InlineData("##folder##/tools.iso", "[iso] " + OtherId + "/tools.iso")]
+    [InlineData("##folder##/tools.iso", OtherId + "/tools.iso")]
+    [InlineData("##iso##", OtherId + "/answers.iso")]
     public void A_transform_that_moves_the_path_is_detected(string raw, string expanded)
     {
-        Assert.True(IsoPathRule.ExpansionMoves(raw, expanded));
+        Assert.True(IsoPathRule.ExpansionMoves(raw, expanded, WorkspaceId));
     }
 
     [Fact]

@@ -42,10 +42,11 @@ namespace TopoMojo.Api.Extensions
 
         /// <summary>
         /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere: it gained a datastore
-        /// (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment, or, when its first folder held no
-        /// transform, it now names a different first folder.
+        /// (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment; or, when its first folder held no
+        /// transform, it now names a different first folder; or, when a transform fills in the folder, that
+        /// folder isn't <paramref name="workspaceId"/>'s or the public folder.
         /// </summary>
-        public static bool ExpansionMoves(string raw, string expanded)
+        public static bool ExpansionMoves(string raw, string expanded, string workspaceId)
         {
             if (string.IsNullOrEmpty(expanded) || expanded == raw)
                 return false;
@@ -57,7 +58,8 @@ namespace TopoMojo.Api.Extensions
                 || Count(expanded, '\\') > Count(raw, '\\')
                 || (expanded.StartsWith('/') && !raw.StartsWith('/'))
                 || (HasParentSegment(expanded) && !HasParentSegment(raw))
-                || (fixedFolder && !expanded.StartsWith(raw[..(slash + 1)]));
+                || (fixedFolder && !expanded.StartsWith(raw[..(slash + 1)]))
+                || (!fixedFolder && !IsInFolder(expanded, workspaceId));
         }
 
         private static int Count(string value, char c) => value.Count(x => x == c);
