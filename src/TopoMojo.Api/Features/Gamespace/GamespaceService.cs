@@ -311,9 +311,9 @@ namespace TopoMojo.Api.Services
                 JsonSerializer.Serialize(spec, JsonOptions)
             );
 
-            // apply transforms
+            // apply transforms, escaped so a value stays inside the JSON string it fills in
             foreach (var kvp in spec.Transforms)
-                sb.Replace($"##{kvp.Key}##", kvp.Value);
+                sb.Replace($"##{kvp.Key}##", JsonEncodedText.Encode(kvp.Value ?? "").ToString());
 
             gamespace.Challenge = sb.ToString();
 

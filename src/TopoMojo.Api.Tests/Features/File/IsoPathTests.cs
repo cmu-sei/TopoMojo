@@ -461,6 +461,49 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         Assert.True(string.IsNullOrEmpty(iso));
     }
 
+    /// <summary>
+    /// A player registers, with grader url <paramref name="graderUrl"/>, for a workspace whose challenge ISO
+    /// targets <c>kali ##u##</c>, with the transform <c>u</c> = <c>grader_url</c>; returns the stored
+    /// gamespace's challenge ISO.
+    /// </summary>
+    private async Task<IsoSpec> RegisterWithGraderUrlInTargets(string graderUrl)
+    {
+        var workspace = TestData.Workspace(audience: "everyone");
+        var spec = ChallengeWithIso("");
+        spec.Variants.Single().Iso.Targets = "kali ##u##";
+        spec.Transforms = [new StringKeyValue { Key = "u", Value = "grader_url" }];
+        workspace.Challenge = JsonSerializer.Serialize(spec, TestData.ChallengeJson);
+        await Seed(workspace, TestData.Template(workspace.Id, name: "kali"));
+        var player = await Actor().SeedAsync(Ct);
+        var registration = TestData.Registration(workspace.Id);
+        registration.GraderUrl = graderUrl;
+
+        var state = await Read<GameState>(await Client(player).PostAsync("api/gamespace", Body(registration), Ct));
+
+        return TestData.StoredChallenge(await StoredGamespace(state.Id)).Challenge.Iso;
+    }
+
+    [Fact]
+    public async Task Registration_keeps_a_transform_value_inside_the_challenge_field_it_fills_in()
+    {
+        string injected = $"\",\"file\":\"{TestData.NewId()}/answers.iso";
+
+        var iso = await RegisterWithGraderUrlInTargets(injected);
+
+        Assert.True(string.IsNullOrEmpty(iso.File));
+        Assert.Equal($"kali {injected}", iso.Targets);
+    }
+
+    [Fact]
+    public async Task Registration_fills_in_a_transform_value_unchanged()
+    {
+        const string url = "https://grader.test/api/grade?a=1&b=<2>+c é";
+
+        var iso = await RegisterWithGraderUrlInTargets(url);
+
+        Assert.Equal($"kali {url}", iso.Targets);
+    }
+
     [Fact]
     public async Task Gamespace_deploy_mounts_a_stored_iso_in_another_workspaces_folder()
     {
