@@ -9,12 +9,13 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
+using TopoMojo.Api.Tests.Support;
 using TopoMojo.Hypervisor;
 using Xunit;
 
 namespace TopoMojo.Api.Tests;
 
-public sealed class WorkspaceIsoCleanupTests
+public sealed class WorkspaceIsoCleanupTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private static readonly string Public = IsoHypervisor.PublicBin;
 
@@ -67,7 +68,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeletingAWorkspaceRemovesItsIsosOnly()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         string other = await fixture.AddWorkspace();
         var (pod, state) = IsoHypervisor.Create(
@@ -83,7 +84,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task OneIsoFailingToDeleteDoesNotStopTheRestOrFailTheDelete()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         var (pod, state) = IsoHypervisor.Create($"{id}/a.iso", $"{id}/b.iso");
         state.FailOn = "a.iso";
@@ -97,7 +98,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeletingAWorkspaceRemovesItsLocalIsoFiles()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         string other = await fixture.AddWorkspace();
         string isoRoot = Path.Combine(Path.GetDirectoryName(fixture.Root), "isos");
@@ -119,7 +120,7 @@ public sealed class WorkspaceIsoCleanupTests
     [InlineData("not-a-guid")]
     public async Task DeleteAllIgnoresAnIdThatIsNotAWorkspaceScope(string id)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         var (pod, state) = IsoHypervisor.Create($"{Public}/shared.iso");
 
         Assert.Empty(await IsoService(fixture, pod).DeleteAll(id));
@@ -129,7 +130,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeleteAllNeverTouchesThePublicBin()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         var (pod, state) = IsoHypervisor.Create($"{Public}/shared.iso");
 
         Assert.Empty(await IsoService(fixture, pod).DeleteAll(Public));
@@ -139,7 +140,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepRemovesTheIsosOfAWorkspaceThatNoLongerExists()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace();
         string orphan = NewId();
         var (pod, state) = IsoHypervisor.Create(
@@ -157,7 +158,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepDryRunReportsWithoutDeleting()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         await fixture.AddWorkspace();
         string orphan = NewId();
         var (pod, state) = IsoHypervisor.Create($"{orphan}/a.iso");
@@ -171,7 +172,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepLeavesIsosOfOtherTenantsAndNonWorkspaceFolders()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         await fixture.AddWorkspace("tm" + NewId()[2..]);
         string mine = "tm" + NewId()[2..];
         string theirs = "ab" + NewId()[2..];
@@ -187,7 +188,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepDeletesNothingWhenThereAreNoWorkspacesAtAll()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string orphan = NewId();
         var (pod, state) = IsoHypervisor.Create($"{orphan}/a.iso");
         var janitor = Janitor(fixture, IsoService(fixture, pod));
@@ -204,7 +205,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepSurvivesTheIsoStoreFailingToList()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         await fixture.AddWorkspace();
         var (pod, state) = IsoHypervisor.Create($"{NewId()}/a.iso");
         state.FailList = true;
@@ -216,7 +217,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepRemovesLocalIsoFilesOfAWorkspaceThatNoLongerExists()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace();
         string orphan = NewId();
         string isoRoot = Path.Combine(Path.GetDirectoryName(fixture.Root), "isos");
@@ -238,7 +239,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeletingAWorkspaceWithAnUnderscoreInItsTenantPrefixRemovesItsIsos()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace("tm_" + NewId()[3..]);
         var (pod, state) = IsoHypervisor.Create($"{id}/a.iso");
 
@@ -250,7 +251,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeletingAWorkspaceKeepsAnIsoAnotherWorkspacesTemplateStillUses()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         string other = await fixture.AddWorkspace();
         // other linked a template of id's, then unlinked it: its own copy keeps id's ISO.
@@ -266,7 +267,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeleteKeepsAnIsoAnActiveGamespaceUses()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         // The scope's own template doesn't count, so only the running gamespace keeps the ISO.
         await AddTemplate(fixture, id, $"{id}/tools.iso");
@@ -279,7 +280,7 @@ public sealed class WorkspaceIsoCleanupTests
             EndTime = DateTimeOffset.MinValue,
             ExpirationTime = DateTimeOffset.UtcNow.AddHours(1)
         });
-        await fixture.Db.SaveChangesAsync();
+        await fixture.Db.SaveChangesAsync(Ct);
         var (pod, state) = IsoHypervisor.Create($"{id}/tools.iso");
 
         Assert.Empty(await IsoService(fixture, pod).Delete(id, ["tools.iso"]));
@@ -289,7 +290,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeleteIgnoresTheScopesOwnTemplates()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         await AddTemplate(fixture, id, $"{id}/tools.iso");
         var (pod, state) = IsoHypervisor.Create($"{id}/tools.iso");
@@ -301,7 +302,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task SweepKeepsAnOrphanedIsoALiveWorkspacesTemplateStillUses()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace();
         string orphan = NewId();
         await AddTemplate(fixture, live, $"{orphan}/tools.iso");
@@ -319,7 +320,7 @@ public sealed class WorkspaceIsoCleanupTests
     [Fact]
     public async Task DeleteKeepsAnIsoWhenItsUsageCannotBeChecked()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         var (pod, state) = IsoHypervisor.Create($"{id}/tools.iso");
         var isos = new WorkspaceIsoService(

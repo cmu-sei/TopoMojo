@@ -232,6 +232,10 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     public Task<VmOptions> GetAllIsoOptions() => Record(nameof(GetAllIsoOptions), () =>
         Task.FromResult(new VmOptions { Iso = [.. _isos.Values.SelectMany(x => x).Distinct()], Net = [] }));
 
+    /// <summary>A hypervisor with no hosts: no test yet arranges capacity.</summary>
+    public Task<HypervisorCapacity> GetCapacity() => Record(nameof(GetCapacity), () =>
+        Task.FromResult(new HypervisorCapacity { Provider = "fake", AsOf = DateTimeOffset.UtcNow }));
+
     public Task<TemplateSourceOptions> GetTemplateSourceOptions() => Record(nameof(GetTemplateSourceOptions), () =>
         Task.FromResult(new TemplateSourceOptions
         {
