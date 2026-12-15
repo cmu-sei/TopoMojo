@@ -69,7 +69,11 @@ public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : Da
 
         Assert.Null(await fixture.Store.Retrieve(id));
     }
+}
 
+/// <summary><c>WorkspaceDocuments.Remove</c> on its own: files only, so these run without a database.</summary>
+public sealed class WorkspaceDocumentsRemoveTests
+{
     [Theory]
     [InlineData("..")]
     [InlineData(".")]
@@ -81,7 +85,7 @@ public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : Da
     [InlineData(null)]
     public void RemoveRefusesAnIdThatIsNotASingleContainedSegment(string id)
     {
-        using var fixture = new DocRootFixture(NewContext());
+        using var fixture = new DocRootFixture();
         string parent = Path.GetDirectoryName(fixture.Root);
         File.WriteAllText(Path.Combine(parent, "outside.md"), "keep");
         Directory.CreateDirectory(Path.Combine(fixture.Root, "sub", "dir"));
@@ -96,7 +100,7 @@ public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : Da
     [Fact]
     public void RemoveLeavesASymlinkedImageDirectoryAndItsTarget()
     {
-        using var fixture = new DocRootFixture(NewContext());
+        using var fixture = new DocRootFixture();
         string id = "0123456789abcdef0123456789abcdef";
         string target = Path.Combine(Path.GetDirectoryName(fixture.Root), "elsewhere");
         Directory.CreateDirectory(target);
@@ -111,7 +115,7 @@ public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : Da
     [Fact]
     public void RemoveWorksWithARelativeDocRoot()
     {
-        using var fixture = new DocRootFixture(NewContext());
+        using var fixture = new DocRootFixture();
         string id = "0123456789abcdef0123456789abcdef";
         fixture.WriteDocuments(id);
         string relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), fixture.Root);

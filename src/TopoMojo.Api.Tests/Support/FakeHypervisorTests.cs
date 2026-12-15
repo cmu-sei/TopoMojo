@@ -44,20 +44,26 @@ public class FakeHypervisorTests
         return options;
     }
 
-    private static IHypervisorService RealVSphere() => new VSphereHypervisorService(
-        Options(), NullLoggerFactory.Instance, new StubHttpClientFactory(new StubHttpMessageHandler()));
+    // Each real service starts a deployment worker (and Proxmox its session loops) that nothing stops, so
+    // the tests share one of each instead of starting a pair per row.
+    private static readonly Lazy<IHypervisorService> SharedVSphere = new(() => new VSphereHypervisorService(
+        Options(), NullLoggerFactory.Instance, new StubHttpClientFactory(new StubHttpMessageHandler())));
 
-    /// <summary>
-    /// A real Proxmox service, which builds its client in the constructor and so needs a host name. Its
-    /// session loops reach only this handler, which no other test shares.
-    /// </summary>
-    private static IHypervisorService RealProxmox() => new ProxmoxHypervisorService(
+    private static readonly Lazy<IHypervisorService> SharedProxmox = new(() => new ProxmoxHypervisorService(
         ProxmoxOptions(),
         Substitute.For<IProxmoxNameService>(),
         Substitute.For<IProxmoxVlanManager>(),
         NullLoggerFactory.Instance,
         new Random(0),
-        new StubHttpClientFactory(new StubHttpMessageHandler()));
+        new StubHttpClientFactory(new StubHttpMessageHandler())));
+
+    private static IHypervisorService RealVSphere() => SharedVSphere.Value;
+
+    /// <summary>
+    /// A real Proxmox service, which builds its client in the constructor and so needs a host name. Its
+    /// session loops reach only this handler, which no other test shares.
+    /// </summary>
+    private static IHypervisorService RealProxmox() => SharedProxmox.Value;
 
     [Theory]
     [MemberData(nameof(IsoNames))]
