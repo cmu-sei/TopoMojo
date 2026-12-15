@@ -225,6 +225,10 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
     private Task<bool> WorkspaceNamed(string name) =>
         ReadBack(db => db.Workspaces.AnyAsync(w => w.Name == name, Ct));
 
+    private async Task<string> StoredChallengeIsoNamed(string name) =>
+        TestData.StoredChallenge(await ReadBack(db => db.Workspaces.SingleAsync(w => w.Name == name, Ct)))
+            .Variants.Single().Iso?.File;
+
     [Fact]
     public async Task Workspace_create_refuses_a_challenge_iso_outside_the_public_folder()
     {
@@ -244,7 +248,7 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
 
         await AssertStatus(HttpStatusCode.OK, await CreateWorkspaceWithIso(creator, name, $"{Public}/tools.iso"));
 
-        Assert.True(await WorkspaceNamed(name));
+        Assert.Equal($"{Public}/tools.iso", await StoredChallengeIsoNamed(name));
     }
 
     [Fact]
@@ -252,8 +256,21 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
     {
         var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
         string name = $"iso-{TestData.NewId()}";
+        string path = $"{TestData.NewId()}/answers.iso";
 
-        await AssertStatus(HttpStatusCode.OK, await CreateWorkspaceWithIso(administrator, name, $"{TestData.NewId()}/answers.iso"));
+        await AssertStatus(HttpStatusCode.OK, await CreateWorkspaceWithIso(administrator, name, path));
+
+        Assert.Equal(path, await StoredChallengeIsoNamed(name));
+    }
+
+    /// <summary>A challenge that isn't a spec names no ISO; it is stored as it was before the ISO rule.</summary>
+    [Fact]
+    public async Task Workspace_create_stores_a_challenge_that_is_not_a_spec()
+    {
+        var creator = await Actor().WithRole(UserRole.Creator).SeedAsync(Ct);
+        string name = $"iso-{TestData.NewId()}";
+
+        await AssertStatus(HttpStatusCode.OK, await Client(creator).PostAsync("api/workspace", Body(new NewWorkspace { Name = name, Challenge = "{not json" }), Ct));
 
         Assert.True(await WorkspaceNamed(name));
     }

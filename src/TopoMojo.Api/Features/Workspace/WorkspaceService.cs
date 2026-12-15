@@ -178,9 +178,7 @@ namespace TopoMojo.Api.Services
 
             // unless the caller is an administrator, a new workspace's challenge may name ISOs only in the
             // public folder (its own folder is empty)
-            if (!admin && !string.IsNullOrWhiteSpace(workspace.Challenge)
-                && IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(workspace.Challenge, JsonOptions))
-                    .Any(file => !IsoPathRule.IsInFolder(file, workspace.Id)))
+            if (!admin && IsoFiles(ReadChallenge(workspace.Challenge)).Any(file => !IsoPathRule.IsInFolder(file, workspace.Id)))
                 throw new ActionForbidden();
 
             workspace.Workers.Add(new Data.Worker
@@ -276,9 +274,7 @@ namespace TopoMojo.Api.Services
 
             if (!sudo)
             {
-                var stored = string.IsNullOrWhiteSpace(entity.Challenge)
-                    ? []
-                    : IsoFiles(JsonSerializer.Deserialize<ChallengeSpec>(entity.Challenge, JsonOptions));
+                var stored = IsoFiles(ReadChallenge(entity.Challenge));
 
                 if (IsoFiles(spec).Except(stored).Any(file => !IsoPathRule.IsInFolder(file, id)))
                     throw new ActionForbidden();
@@ -300,6 +296,25 @@ namespace TopoMojo.Api.Services
 
             entity.Challenge = JsonSerializer.Serialize(spec, JsonOptions);
             await _store.Update(entity);
+        }
+
+        /// <summary>
+        /// The challenge spec <paramref name="json"/> holds, or null when it is empty or isn't a spec (it then
+        /// names no ISO, and nothing can deploy from it).
+        /// </summary>
+        private ChallengeSpec ReadChallenge(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+
+            try
+            {
+                return JsonSerializer.Deserialize<ChallengeSpec>(json, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         private static string[] IsoFiles(ChallengeSpec spec)
