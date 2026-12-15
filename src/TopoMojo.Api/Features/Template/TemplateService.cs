@@ -510,7 +510,7 @@ namespace TopoMojo.Api.Services
             if (!IsoPathRule.IsInFolder(iso, workspaceId, isolationTag))
             {
                 logger.LogWarning(
-                    "vm {vmName}#{isolationTag} has ISO path {iso} outside its workspace's ISO folder and the public folder",
+                    "vm {vmName}#{isolationTag} has ISO path {iso} outside its workspace's, its own and the public ISO folders",
                     vmName, isolationTag, iso);
             }
 
