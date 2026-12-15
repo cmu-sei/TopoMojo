@@ -145,7 +145,7 @@ public class GamespacePlayerTests(DatabaseFixture fixture, TopoMojoAppFactory fa
         var manager = await Actor().PlayerOn(gamespace.Id, TopoMojo.Permission.Manager).SeedAsync(Ct);
         var removed = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
 
-        await Client(manager).DeleteAsync($"api/gamespace/{gamespace.Id}/player/{removed.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).DeleteAsync($"api/gamespace/{gamespace.Id}/player/{removed.Id}", Ct));
 
         Assert.Equal([manager.Id], (await StoredPlayers(gamespace.Id)).Select(p => p.SubjectId));
     }

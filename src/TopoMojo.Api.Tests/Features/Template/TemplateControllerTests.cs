@@ -646,7 +646,7 @@ public class TemplateControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         template.Guestinfo = "a=1;b=2\nguestinfo.c=3";
         await Seed(workspace, template);
 
-        await Client().GetAsync($"api/healthz/{template.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client().GetAsync($"api/healthz/{template.Id}", Ct));
 
         var sent = (VmTemplate)Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.Refresh), workspace.Id)).Args[0];
         Assert.Equal(

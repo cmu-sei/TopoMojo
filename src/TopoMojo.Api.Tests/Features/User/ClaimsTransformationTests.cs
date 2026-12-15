@@ -50,7 +50,7 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
     {
         var user = await Actor().SeedAsync(Ct);
 
-        await UserClientWithIdpRoles(user, "builder", "observer", "user").GetAsync("api/user", Ct);
+        await AssertStatus(HttpStatusCode.OK, await UserClientWithIdpRoles(user, "builder", "observer", "user").GetAsync("api/user", Ct));
 
         Assert.Equal(UserRole.Observer, await StoredIdpRole(user.Id));
     }
@@ -81,7 +81,7 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
     {
         var user = await Actor().WithIdpRole(UserRole.Creator).SeedAsync(Ct);
 
-        await Client(user).GetAsync("api/user", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(user).GetAsync("api/user", Ct));
 
         Assert.Null(await StoredIdpRole(user.Id));
     }
@@ -190,10 +190,10 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
     public async Task Disabling_a_signed_in_user_takes_effect_on_the_next_request()
     {
         var user = await Actor().SeedAsync(Ct);
-        await Client(user).GetAsync("api/user", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(user).GetAsync("api/user", Ct));
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
 
-        await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Disabled }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Disabled }), Ct));
 
         await AssertError(HttpStatusCode.BadRequest, "UserDisabled", await Client(user).GetAsync("api/user", Ct));
     }
@@ -208,16 +208,16 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
         string clientId = $"svc-{TestData.Short()}";
         var account = await Actor().WithRole(UserRole.Creator).AsServiceAccount(clientId).SeedAsync(Ct);
         var service = TokenClient($"client_id={clientId}");
-        await service.GetAsync("api/user", Ct);
+        await AssertStatus(HttpStatusCode.OK, await service.GetAsync("api/user", Ct));
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
 
-        await Client(admin).PostAsync("api/user", Body(new ChangedUser
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync("api/user", Body(new ChangedUser
         {
             Id = account.Id,
             Name = account.Name,
             ServiceAccountClientId = clientId,
             Role = UserRole.Disabled
-        }), Ct);
+        }), Ct));
 
         var me = await Read<UserModel>(await service.GetAsync("api/user", Ct));
         Assert.Equal(UserRole.Creator, me.Role);
@@ -228,9 +228,9 @@ public class ClaimsTransformationTests(DatabaseFixture fixture, TopoMojoAppFacto
     public async Task A_deleted_administrator_keeps_its_cached_role()
     {
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
-        await Client(admin).GetAsync("api/users", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).GetAsync("api/users", Ct));
 
-        await Client(admin).DeleteAsync($"api/user/{admin.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).DeleteAsync($"api/user/{admin.Id}", Ct));
 
         await AssertStatus(HttpStatusCode.OK, await Client(admin).GetAsync("api/users", Ct));
     }
@@ -314,7 +314,7 @@ public class NoIdpRolesTests(DatabaseFixture fixture, NoIdpRolesFactory factory)
     {
         var user = await Actor().WithIdpRole(UserRole.Administrator).SeedAsync(Ct);
 
-        await UserClientWithIdpRoles(user, "administrator").GetAsync("api/user", Ct);
+        await AssertStatus(HttpStatusCode.OK, await UserClientWithIdpRoles(user, "administrator").GetAsync("api/user", Ct));
 
         Assert.Null(await ReadBack(db => db.Users.Where(u => u.Id == user.Id).Select(u => u.LastIdpAssignedRole).SingleAsync(Ct)));
     }

@@ -127,7 +127,7 @@ public class GamespaceListTests(DatabaseFixture fixture, TopoMojoAppFactory fact
     {
         var (_, gamespace) = await SeedGamespace();
         var caller = await Actor().SeedAsync(Ct);
-        await Client(caller).PutAsync($"api/gamespace-favorite/{gamespace.Id}", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(caller).PutAsync($"api/gamespace-favorite/{gamespace.Id}", null, Ct));
 
         var response = await Client(caller).PutAsync($"api/gamespace-favorite/{gamespace.Id}", null, Ct);
 
@@ -171,7 +171,7 @@ public class GamespaceListTests(DatabaseFixture fixture, TopoMojoAppFactory fact
             new Data.GamespaceFavorite { UserId = caller.Id, GamespaceId = gamespace.Id },
             new Data.GamespaceFavorite { UserId = other.Id, GamespaceId = gamespace.Id });
 
-        await Client(caller).DeleteAsync($"api/gamespace-favorite/{gamespace.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(caller).DeleteAsync($"api/gamespace-favorite/{gamespace.Id}", Ct));
 
         Assert.Equal([other.Id], await ReadBack(db => db.GamespaceFavorites.Where(f => f.GamespaceId == gamespace.Id).Select(f => f.UserId).ToArrayAsync(Ct)));
     }

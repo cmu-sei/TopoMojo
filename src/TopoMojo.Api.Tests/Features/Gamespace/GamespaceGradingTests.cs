@@ -143,7 +143,7 @@ public class GamespaceGradingTests(DatabaseFixture fixture, TopoMojoAppFactory f
         await Seed(workspace, gamespace);
         var manager = await Actor().PlayerOn(gamespace.Id, TopoMojo.Permission.Manager).SeedAsync(Ct);
 
-        await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/regrade", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/regrade", null, Ct));
 
         var stored = await StoredGamespace(gamespace.Id);
         var spec = TestData.StoredChallenge(stored);

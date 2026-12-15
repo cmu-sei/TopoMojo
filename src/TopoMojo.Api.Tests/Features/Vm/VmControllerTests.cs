@@ -66,7 +66,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
 
         var vms = await Read<HypervisorVm[]>(await Client(observer).GetAsync($"api/vms?filter={token}", Ct));
 
-        Assert.Equivalent(new[] { inAudience.Name, playedVm.Name }, vms.Select(v => v.Name));
+        Assert.Equivalent(new[] { inAudience.Name, playedVm.Name }, vms.Select(v => v.Name), strict: true);
     }
 
     [Fact]
@@ -90,7 +90,8 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
                 (workspaceVm.Name, $"workspace: {workspace.Name}#{workspace.Id}"),
                 (orphan.Name, $"__orphaned#{orphanTag}"),
             },
-            vms.Select(v => (v.Name, v.GroupName)));
+            vms.Select(v => (v.Name, v.GroupName)),
+            strict: true);
     }
 
     // Change
@@ -170,7 +171,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
         var (gamespace, vm, player) = await SeedPlayedVm();
         string net = $"lan#{gamespace.Id}";
 
-        await Client(player).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "net", Value = net }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(player).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "net", Value = net }), Ct));
 
         var call = SingleCall(nameof(IHypervisorService.ChangeConfiguration), vm.Id);
         Assert.Equal(("net", net, false), (((VmKeyValue)call.Args[1]).Key, ((VmKeyValue)call.Args[1]).Value, (bool)call.Args[2]));
@@ -182,7 +183,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
     {
         var (_, vm, builder) = await SeedPlayedVm(UserRole.Builder);
 
-        await Client(builder).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "net", Value = "bridge-net" }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(builder).PutAsync($"api/vm/{vm.Id}/change", Body(new VmKeyValue { Key = "net", Value = "bridge-net" }), Ct));
 
         Assert.False((bool)SingleCall(nameof(IHypervisorService.ChangeConfiguration), vm.Id).Args[2]);
     }
@@ -209,7 +210,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
     {
         var (_, vm, player) = await SeedPlayedVm();
 
-        await Client(player).PutAsync($"api/vm/{vm.Id}/answer", Body(new VmAnswer { QuestionId = "q7", ChoiceKey = "2" }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(player).PutAsync($"api/vm/{vm.Id}/answer", Body(new VmAnswer { QuestionId = "q7", ChoiceKey = "2" }), Ct));
 
         var answer = (VmAnswer)SingleCall(nameof(IHypervisorService.Answer), vm.Id).Args[1];
         Assert.Equal(("q7", "2"), (answer.QuestionId, answer.ChoiceKey));
@@ -320,7 +321,7 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
         var (workspace, template) = await SeedTemplate();
         var builder = await Actor().WithRole(UserRole.Builder).WorkerOn(workspace.Id).SeedAsync(Ct);
 
-        await Client(builder).PostAsync($"api/vm-template/{template.Id}", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(builder).PostAsync($"api/vm-template/{template.Id}", null, Ct));
 
         Assert.True((bool)SingleCall(nameof(IHypervisorService.Deploy), workspace.Id).Args[1]);
     }

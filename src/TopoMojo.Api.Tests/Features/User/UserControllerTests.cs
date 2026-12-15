@@ -252,7 +252,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var admin = await Admin();
         string id = Guid.NewGuid().ToString();
 
-        await Client(admin).PostAsync("api/user", Body(new ChangedUser
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync("api/user", Body(new ChangedUser
         {
             Id = id,
             Name = "New User",
@@ -263,7 +263,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
             GamespaceCleanupGraceMinutes = 4,
             ServiceAccountClientId = "svc-new",
             Role = UserRole.Observer
-        }), Ct);
+        }), Ct));
 
         var stored = await Stored(id);
         Assert.Equal(
@@ -290,7 +290,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var admin = await Admin();
         var user = await Actor().WithScope("blue").WithWorkspaceLimit(3).SeedAsync(Ct);
 
-        await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Creator }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Creator }), Ct));
 
         var stored = await Stored(user.Id);
         Assert.Equal((UserRole.Creator, (string)null, 0), (stored.Role, stored.Scope, stored.WorkspaceLimit));
@@ -302,7 +302,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var admin = await Admin();
         var user = await Actor().SeedAsync(Ct);
 
-        await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Administrator }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync("api/user", Body(new ChangedUser { Id = user.Id, Name = user.Name, Role = UserRole.Administrator }), Ct));
 
         Assert.Equal(UserRole.Administrator, (await Stored(user.Id)).Role);
     }
@@ -341,7 +341,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var user = await Actor().SeedAsync(Ct);
         await UserApiKey(user);
 
-        await Client(user).DeleteAsync($"api/user/{user.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(user).DeleteAsync($"api/user/{user.Id}", Ct));
 
         Assert.False(await ReadBack(db => db.ApiKeys.AnyAsync(k => k.UserId == user.Id, Ct)));
     }
@@ -354,7 +354,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var user = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Manager).SeedAsync(Ct);
         var admin = await Admin();
 
-        await Client(admin).DeleteAsync($"api/user/{user.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).DeleteAsync($"api/user/{user.Id}", Ct));
 
         Assert.True(await ReadBack(db => db.Workers.AnyAsync(w => w.SubjectId == user.Id && w.WorkspaceId == workspace.Id, Ct)));
     }
@@ -368,7 +368,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var user = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Manager).SeedAsync(Ct);
         var admin = await Admin();
 
-        await Client(admin).DeleteAsync($"api/user/{user.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).DeleteAsync($"api/user/{user.Id}", Ct));
 
         await AssertStatus(HttpStatusCode.OK, await Client(user).GetAsync($"api/workspace/{workspace.Id}", Ct));
     }
@@ -433,7 +433,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         var admin = await Actor().WithRole(UserRole.Administrator).WithName("Key Maker").SeedAsync(Ct);
         var owner = await Actor().SeedAsync(Ct);
 
-        await Client(admin).PostAsync($"api/apikey/{owner.Id}", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PostAsync($"api/apikey/{owner.Id}", null, Ct));
 
         Assert.Equal("Key Maker", await ReadBack(db => db.ApiKeys.Where(k => k.UserId == owner.Id).Select(k => k.Name).SingleAsync(Ct)));
     }
@@ -464,7 +464,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
     {
         var first = await Actor().Unregistered().SeedAsync(Ct);
 
-        await Client(first).PostAsync("api/user/register", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(first).PostAsync("api/user/register", null, Ct));
 
         Assert.Equal(UserRole.Administrator, (await Stored(first.Id)).Role);
     }
@@ -475,7 +475,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         await Actor().SeedAsync(Ct);
         var later = await Actor().Unregistered().WithName("Later User").SeedAsync(Ct);
 
-        await Client(later).PostAsync("api/user/register", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(later).PostAsync("api/user/register", null, Ct));
 
         var stored = await Stored(later.Id);
         Assert.Equal(("Later User", UserRole.User, 0, 0), (stored.Name, stored.Role, stored.WorkspaceLimit, stored.GamespaceLimit));
@@ -500,7 +500,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         client.DefaultRequestHeaders.Add(TestAuthHandler.UserHeader, user.Id);
         client.DefaultRequestHeaders.Add(TestAuthHandler.NameHeader, "Token Name");
 
-        await client.PostAsync("api/user/register", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await client.PostAsync("api/user/register", null, Ct));
 
         Assert.Equal("Stored Name", (await Stored(user.Id)).Name);
     }
@@ -511,7 +511,7 @@ public class UserControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fac
         await Actor().SeedAsync(Ct);
         var caller = await Actor().Unregistered().WithName("@example.test").SeedAsync(Ct);
 
-        await Client(caller).PostAsync("api/user/register", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(caller).PostAsync("api/user/register", null, Ct));
 
         Assert.Equal("Anonymous", (await Stored(caller.Id)).Name);
     }

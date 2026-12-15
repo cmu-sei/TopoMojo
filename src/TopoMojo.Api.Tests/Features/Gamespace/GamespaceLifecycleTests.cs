@@ -49,7 +49,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         await Seed(TestData.Template(workspace.Id));
         var manager = await ManagerOf(gamespace);
 
-        await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/start", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/start", null, Ct));
 
         Assert.True((await StoredGamespace(gamespace.Id)).HasStarted);
     }
@@ -63,7 +63,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         await Seed(template);
         var manager = await ManagerOf(gamespace);
 
-        await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/start", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/start", null, Ct));
 
         Assert.Equal([$"node_1#{gamespace.Id}", $"node_2#{gamespace.Id}"], Hypervisor.VmsTagged(gamespace.Id).Select(v => v.Name).Order());
     }
@@ -88,7 +88,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         Hypervisor.AddVm("kali", gamespace.Id);
         var manager = await ManagerOf(gamespace);
 
-        await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/stop", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/stop", null, Ct));
 
         Assert.Empty(Hypervisor.VmsTagged(gamespace.Id));
         Assert.NotNull(await StoredGamespace(gamespace.Id));
@@ -114,7 +114,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         var (_, gamespace) = await SeedGamespace(started: false);
         var manager = await ManagerOf(gamespace);
 
-        await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/complete", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PostAsync($"api/gamespace/{gamespace.Id}/complete", null, Ct));
 
         Assert.False((await StoredGamespace(gamespace.Id)).HasEnded);
     }
@@ -126,7 +126,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         var manager = await ManagerOf(gamespace);
         var expiration = TestData.HoursFromNow(24 * 30);
 
-        await Client(manager).PutAsync("api/gamespace", Body(new ChangedGamespace { Id = gamespace.Id, ExpirationTime = expiration }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PutAsync("api/gamespace", Body(new ChangedGamespace { Id = gamespace.Id, ExpirationTime = expiration }), Ct));
 
         Assert.Equal(expiration, (await StoredGamespace(gamespace.Id)).ExpirationTime);
     }
@@ -138,7 +138,7 @@ public class GamespaceLifecycleTests(DatabaseFixture fixture, TopoMojoAppFactory
         Hypervisor.AddVm("kali", gamespace.Id);
         var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
 
-        await Client(player).DeleteAsync($"api/gamespace/{gamespace.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(player).DeleteAsync($"api/gamespace/{gamespace.Id}", Ct));
 
         Assert.Null(await StoredGamespace(gamespace.Id));
         Assert.Empty(Hypervisor.VmsTagged(gamespace.Id));

@@ -266,7 +266,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var workspace = await SeedWorkspace();
         var editor = await Worker(workspace.Id, Permission.Editor);
 
-        await Client(editor).PutAsync("api/workspace", Body(Restricted(workspace)), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(editor).PutAsync("api/workspace", Body(Restricted(workspace)), Ct));
 
         Assert.Equal("Renamed", await ReadBack(db => db.Workspaces.Where(w => w.Id == workspace.Id).Select(w => w.Name).SingleAsync(Ct)));
     }
@@ -288,7 +288,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var workspace = await SeedWorkspace();
         var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
 
-        await Client(admin).PutAsync("api/workspace/priv", Body(Privileged(workspace)), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(admin).PutAsync("api/workspace/priv", Body(Privileged(workspace)), Ct));
 
         Assert.Equal(Blue, await ReadBack(db => db.Workspaces.Where(w => w.Id == workspace.Id).Select(w => w.TemplateScope).SingleAsync(Ct)));
     }
@@ -310,7 +310,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var workspace = await SeedWorkspace();
         var manager = await Worker(workspace.Id, Permission.Manager);
 
-        await Client(manager).DeleteAsync($"api/workspace/{workspace.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).DeleteAsync($"api/workspace/{workspace.Id}", Ct));
 
         Assert.False(await ReadBack(db => db.Workspaces.AnyAsync(w => w.Id == workspace.Id, Ct)));
     }
@@ -432,7 +432,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         await Seed(gamespace);
         var editor = await Worker(workspace.Id, Permission.Editor);
 
-        await Client(editor).DeleteAsync($"api/workspace/{workspace.Id}/games", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(editor).DeleteAsync($"api/workspace/{workspace.Id}/games", Ct));
 
         Assert.False(await ReadBack(db => db.Gamespaces.AnyAsync(g => g.Id == gamespace.Id, Ct)));
     }
@@ -500,7 +500,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var workspace = await SeedWorkspace();
         var editor = await Worker(workspace.Id, Permission.Editor);
 
-        await Client(editor).PutAsync($"api/challenge/{workspace.Id}", Body(TestData.Challenge(TestData.Question("changed"))), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(editor).PutAsync($"api/challenge/{workspace.Id}", Body(TestData.Challenge(TestData.Question("changed"))), Ct));
 
         var stored = TestData.StoredChallenge(await ReadBack(db => db.Workspaces.SingleAsync(w => w.Id == workspace.Id, Ct)));
         Assert.Equal("changed", stored.Variants.Single().Sections.Single().Questions.Single().Answer);
@@ -527,7 +527,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         await Seed(workspace);
         var caller = await Actor().SeedAsync(Ct);
 
-        await Client(caller).PostAsync($"api/worker/{workspace.ShareCode}", null, Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(caller).PostAsync($"api/worker/{workspace.ShareCode}", null, Ct));
 
         Assert.True(await ReadBack(db => db.Workers.AnyAsync(w => w.WorkspaceId == workspace.Id && w.SubjectId == caller.Id, Ct)));
     }
@@ -554,7 +554,7 @@ public class WorkspaceGateTests(DatabaseFixture fixture, TopoMojoAppFactory fact
         var manager = await Worker(workspace.Id, Permission.Manager);
         var editor = await Worker(workspace.Id, Permission.Editor);
 
-        await Client(manager).DeleteAsync($"api/workspace/{workspace.Id}/worker/{editor.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).DeleteAsync($"api/workspace/{workspace.Id}/worker/{editor.Id}", Ct));
 
         Assert.False(await ReadBack(db => db.Workers.AnyAsync(w => w.WorkspaceId == workspace.Id && w.SubjectId == editor.Id, Ct)));
     }

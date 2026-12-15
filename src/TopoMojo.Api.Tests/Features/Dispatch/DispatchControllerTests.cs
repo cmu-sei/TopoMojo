@@ -69,7 +69,7 @@ public class DispatchControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         var dispatch = TestData.Dispatch(gamespace.Id);
         await Seed(dispatch);
 
-        await Client(manager).PutAsync("api/dispatch", Body(new ChangedDispatch { Id = dispatch.Id, TargetName = dispatch.TargetName, Result = "root", Error = "" }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PutAsync("api/dispatch", Body(new ChangedDispatch { Id = dispatch.Id, TargetName = dispatch.TargetName, Result = "root", Error = "" }), Ct));
 
         var stored = Assert.Single(await StoredDispatches(gamespace.Id));
         Assert.Equal(("root", dispatch.Trigger), (stored.Result, stored.Trigger));
@@ -98,7 +98,7 @@ public class DispatchControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         dispatch.TargetName = "";
         await Seed(dispatch);
 
-        await Client(manager).PutAsync("api/dispatch", Body(new ChangedDispatch { Id = dispatch.Id, TargetName = "kali", Result = "root" }), Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PutAsync("api/dispatch", Body(new ChangedDispatch { Id = dispatch.Id, TargetName = "kali", Result = "root" }), Ct));
 
         var stored = await StoredDispatches(gamespace.Id);
         Assert.Equal(
@@ -115,10 +115,10 @@ public class DispatchControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         var dispatch = TestData.Dispatch(gamespace.Id);
         await Seed(dispatch);
 
-        await Client(manager).PutAsync(
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).PutAsync(
             "api/dispatch",
             Body(new { id = dispatch.Id, targetName = dispatch.TargetName, result = "root", targetGroup = elsewhere.Id }),
-            Ct);
+            Ct));
 
         Assert.Equal(gamespace.Id, (await ReadBack(db => db.Dispatches.SingleAsync(d => d.Id == dispatch.Id, Ct))).TargetGroup);
     }
@@ -131,7 +131,7 @@ public class DispatchControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
         var kept = TestData.Dispatch(gamespace.Id);
         await Seed(deleted, kept);
 
-        await Client(manager).DeleteAsync($"api/dispatch/{deleted.Id}", Ct);
+        await AssertStatus(HttpStatusCode.OK, await Client(manager).DeleteAsync($"api/dispatch/{deleted.Id}", Ct));
 
         Assert.Equal([kept.Id], (await StoredDispatches(gamespace.Id)).Select(d => d.Id));
     }
