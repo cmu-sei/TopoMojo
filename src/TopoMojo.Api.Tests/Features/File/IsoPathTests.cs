@@ -213,6 +213,19 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         Assert.Equal($"{workspace.Id}/tools.iso", await StoredChallengeIso(workspace.Id));
     }
 
+    [Fact]
+    public async Task Challenge_save_replaces_a_stored_challenge_with_a_missing_variant()
+    {
+        var workspace = TestData.Workspace();
+        workspace.Challenge = "{\"variants\":[null]}";
+        await Seed(workspace);
+        var editor = await Actor().WorkerOn(workspace.Id, TopoMojo.Permission.Editor).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.OK, await SaveChallengeIso(editor, workspace, $"{workspace.Id}/tools.iso"));
+
+        Assert.Equal($"{workspace.Id}/tools.iso", await StoredChallengeIso(workspace.Id));
+    }
+
     // Workspace create
 
     private Task<HttpResponseMessage> CreateWorkspaceWithIso(TestActor caller, string name, string file) =>
@@ -358,6 +371,25 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         var (_, _, vm, player) = await SeedPlayedVm(challengeIso: challengeIso);
 
         await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, challengeIso));
+    }
+
+    /// <summary>The hypervisor reads a <c>:&lt;drive&gt;</c> suffix as the drive to change; the path before it is checked.</summary>
+    [Fact]
+    public async Task Vm_change_accepts_a_drive_selector_on_an_allowed_iso_and_on_an_eject()
+    {
+        string deployedIso = $"{TestData.NewId()}/template.iso";
+        var (_, gamespace, vm, player) = await SeedPlayedVm(templateIso: deployedIso);
+
+        foreach (string value in new[] { $"{gamespace.Id}/tools.iso:1", $"{deployedIso}:1", ":1" })
+            await AssertStatus(HttpStatusCode.OK, await ChangeIso(player, vm, value));
+    }
+
+    [Fact]
+    public async Task Vm_change_refuses_another_workspaces_iso_with_a_drive_selector()
+    {
+        var (_, _, vm, player) = await SeedPlayedVm();
+
+        await AssertIsoRefused(player, vm, $"{TestData.NewId()}/answers.iso:1");
     }
 
     /// <summary>The workspace folder can hold ISOs for hidden VMs and other variants, so a gamespace VM can't mount them.</summary>

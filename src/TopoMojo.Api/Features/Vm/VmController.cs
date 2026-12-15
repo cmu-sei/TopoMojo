@@ -150,12 +150,14 @@ public class VmController(
             () => CanManageVm(id, Actor).Result
         )) return Forbid();
 
-        // an iso must be in the vm's own folder or the public folder, or be the one it was deployed with
+        // an iso must be in the vm's own folder or the public folder, or be the one it was deployed with; the
+        // hypervisor reads a ":<drive>" suffix as the drive, and an empty path as an eject
         if (
             change.Key == "iso" &&
             change.Value.NotEmpty() &&
+            change.Value.Split(':').First().NotEmpty() &&
             Actor.IsAdmin.Equals(false) &&
-            (await IsAllowedVmIso(id, change.Value)).Equals(false)
+            (await IsAllowedVmIso(id, change.Value.Split(':').First())).Equals(false)
         )
         {
             throw new ActionForbidden();
