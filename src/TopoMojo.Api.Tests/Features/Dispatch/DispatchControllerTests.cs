@@ -120,7 +120,8 @@ public class DispatchControllerTests(DatabaseFixture fixture, TopoMojoAppFactory
             Body(new { id = dispatch.Id, targetName = dispatch.TargetName, result = "root", targetGroup = elsewhere.Id }),
             Ct));
 
-        Assert.Equal(gamespace.Id, (await ReadBack(db => db.Dispatches.SingleAsync(d => d.Id == dispatch.Id, Ct))).TargetGroup);
+        var stored = await ReadBack(db => db.Dispatches.SingleAsync(d => d.Id == dispatch.Id, Ct));
+        Assert.Equal(("root", gamespace.Id), (stored.Result, stored.TargetGroup));
     }
 
     [Fact]

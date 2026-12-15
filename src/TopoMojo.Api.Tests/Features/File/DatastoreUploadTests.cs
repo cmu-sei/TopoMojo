@@ -48,6 +48,7 @@ public class DatastoreUploadTests(DatabaseFixture fixture, DatastoreUploadFactor
         Assert.Equal(
             ($"[topomojo] iso/{workspace.Id}/tools.iso", Path.Combine(StagingDir(workspace.Id, editor), "tools.iso")),
             ((string)upload.Args[0], (string)upload.Args[1]));
+        Assert.Equal(Content, Hypervisor.UploadedTo($"[topomojo] iso/{workspace.Id}/tools.iso"));
         Assert.Empty(FilesUnder(StagingDir(workspace.Id, editor)));
         Assert.Empty(FilesUnder(Path.Combine(Factory.IsoRoot, workspace.Id)));
     }
@@ -118,6 +119,7 @@ public class DatastoreUploadTests(DatabaseFixture fixture, DatastoreUploadFactor
             "api/file/upload", UploadForm("tools.iso", Content, groupKey: workspace.Id, size: Content.Length), Ct);
 
         await AssertError(HttpStatusCode.InternalServerError, "Error", response);
+        Assert.Single(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), workspace.Id));
         Assert.Empty(FilesUnder(StagingDir(workspace.Id, editor)));
     }
 

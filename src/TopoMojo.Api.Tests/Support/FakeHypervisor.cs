@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using TopoMojo.Hypervisor;
+using TopoMojo.Hypervisor.Extensions;
 using TopoMojo.Hypervisor.Proxmox;
 using TopoMojo.Hypervisor.vSphere;
 
@@ -55,6 +56,7 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     private readonly ConcurrentDictionary<string, string[]> _isos = new();
     private readonly ConcurrentDictionary<string, string[]> _nets = new();
     private readonly ConcurrentDictionary<string, VmConsole> _consoles = new();
+    private readonly ConcurrentDictionary<string, byte[]> _uploads = new();
 
     public HypervisorFlavor Flavor { get; } = flavor;
 
@@ -114,7 +116,12 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     public Vm[] VmsTagged(string isolationTag) =>
         [.. _vms.Values.Where(v => v.Name.EndsWith($"#{isolationTag}", StringComparison.Ordinal))];
 
-    public Task<Vm> Load(string id) => Record(nameof(Load), () => Task.FromResult(Copy(Lookup(id))), id);
+    /// <summary>
+    /// A VM the fake doesn't hold loads as the real services answer it: null on vSphere, and on Proxmox a
+    /// VM with no id.
+    /// </summary>
+    public Task<Vm> Load(string id) => Record(nameof(Load), () => Task.FromResult(
+        Copy(Lookup(id)) ?? (Flavor == HypervisorFlavor.Proxmox ? new Vm { Id = null, HypervisorType = HypervisorType.Proxmox } : null)), id);
 
     public Task<Vm> Start(string id) => Record(nameof(Start), () => Task.FromResult(SetState(id, VmPowerState.Running)), id);
 
@@ -211,16 +218,24 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         if (_consoles.TryGetValue(id, out var console))
             return Task.FromResult(console);
 
+        // As the real services answer: the untagged name and the tag for a VM they hold, and the retry
+        // error with an unknown activity for one they don't.
         var vm = Lookup(id);
 
-        return Task.FromResult(new VmConsole
-        {
-            Id = vm?.Id ?? id,
-            Name = vm?.Name,
-            IsolationId = vm?.Name.Split('#').Last(),
-            Url = "",
-            State = vm?.State
-        });
+        return Task.FromResult(vm is null
+            ? new VmConsole
+            {
+                Error = "The console is temporarily unavailable. Retrying.",
+                Activity = new VmActivity { Kind = VmActivityKind.Unknown }
+            }
+            : new VmConsole
+            {
+                Id = vm.Id,
+                Name = vm.Name.Untagged(),
+                IsolationId = vm.Name.Tag(),
+                Url = "",
+                State = vm.State
+            });
     }, id);
 
     public Task<Vm> Answer(string id, VmAnswer answer) =>
@@ -290,7 +305,15 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
         : $"{Options.IsoStore.TrimEnd('/')}/{GetIsoStorePath(scopeId, fileName)}";
 
     public Task<string> UploadFileToDatastore(string datastorePath, string localFilePath) =>
-        Record(nameof(UploadFileToDatastore), () => Task.FromResult(datastorePath), datastorePath, localFilePath);
+        Record(nameof(UploadFileToDatastore), () =>
+        {
+            // Read now: the caller deletes the staged file once the upload returns.
+            _uploads[datastorePath] = File.ReadAllBytes(localFilePath);
+            return Task.FromResult(datastorePath);
+        }, datastorePath, localFilePath);
+
+    /// <summary>The bytes the staged file held when it was handed to the datastore at <paramref name="datastorePath"/>.</summary>
+    public byte[] UploadedTo(string datastorePath) => _uploads.TryGetValue(datastorePath, out var bytes) ? bytes : null;
 
     public Task DeleteFileFromDatastore(string datastorePath) =>
         Record(nameof(DeleteFileFromDatastore), () => Task.CompletedTask, datastorePath);

@@ -260,7 +260,26 @@ public class VmControllerTests(DatabaseFixture fixture, TopoMojoAppFactory facto
 
         var console = await Read<VmConsole>(await Client(player).GetAsync($"api/vm-console/{vm.Id}", Ct));
 
-        Assert.Equal((vm.Id, vm.Name, ""), (console.Id, console.Name, console.Url));
+        Assert.Equal((vm.Id, "", null), (console.Id, console.Url, console.Error));
+        Assert.Equal(vm.Name, $"{console.Name}#{console.IsolationId}");
+    }
+
+    [Fact]
+    public async Task Console_of_a_vm_the_hypervisor_does_not_hold_answers_the_retry_error()
+    {
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var console = await Read<VmConsole>(await Client(admin).GetAsync($"api/vm-console/{TestData.NewId()}", Ct));
+
+        Assert.Equal(("The console is temporarily unavailable. Retrying.", VmActivityKind.Unknown), (console.Error, console.Activity?.Kind));
+    }
+
+    [Fact]
+    public async Task Load_of_a_vm_the_hypervisor_does_not_hold_answers_no_content()
+    {
+        var admin = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        await AssertStatus(HttpStatusCode.NoContent, await Client(admin).GetAsync($"api/vm/{TestData.NewId()}", Ct));
     }
 
     /// <summary>The default handler, querystring, with no Core:ConsoleHost: the url keeps its host and names it in vmhost.</summary>
