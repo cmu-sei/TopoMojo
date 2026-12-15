@@ -52,12 +52,15 @@ public sealed class IsoPathRuleTests
         Assert.Contains($"{OtherId}/answers.iso", Assert.Single(logger.At(LogLevel.Warning)).Message);
     }
 
-    [Fact]
-    public void Deploy_drops_a_path_with_a_parent_segment_and_warns()
+    [Theory]
+    [InlineData(WorkspaceId + "/../" + OtherId + "/answers.iso")]
+    [InlineData(WorkspaceId + "\\..\\" + OtherId + "\\answers.iso")]
+    [InlineData("[iso]../" + OtherId + "/answers.iso")]
+    public void Deploy_drops_a_path_with_a_parent_segment_and_warns(string path)
     {
         var logger = new RecordingLogger();
 
-        string iso = TemplateService.CheckDeployIso(logger, $"{WorkspaceId}/../{OtherId}/answers.iso", WorkspaceId, "vm", WorkspaceId);
+        string iso = TemplateService.CheckDeployIso(logger, path, WorkspaceId, "vm", WorkspaceId);
 
         Assert.Equal("", iso);
         Assert.Single(logger.At(LogLevel.Warning));

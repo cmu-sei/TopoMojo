@@ -24,9 +24,13 @@ namespace TopoMojo.Api.Extensions
                 || HasParentSegment(path);
         }
 
+        /// <summary>
+        /// Whether a <c>..</c> segment appears in <paramref name="path"/> as the hypervisor reads it: backslashes
+        /// count as slashes, and a <c>[datastore]</c> prefix ends a segment.
+        /// </summary>
         public static bool HasParentSegment(string path)
         {
-            return path.Split('/').Any(segment => segment.Trim() == "..");
+            return path.Split('/', '\\', ']').Any(segment => segment.Trim() == "..");
         }
 
         /// <summary>
