@@ -67,7 +67,8 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
 
     /// <summary>
     /// The request reached <paramref name="vm"/>: a read returns it, and an action makes the hypervisor call the
-    /// route maps to, for that VM (or, for the option lists, its gamespace).
+    /// route maps to, for that VM (or, for the option lists, its gamespace); a stop leaves it off and a delete
+    /// removes it.
     /// </summary>
     private async Task AssertReached(string route, HttpResponseMessage response, HypervisorVm vm, string gamespaceId)
     {
@@ -79,6 +80,12 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
             Assert.Equal(vm.Id, body.RootElement.GetProperty("id").GetString());
             return;
         }
+
+        if (route is "stop")
+            Assert.Equal(VmPowerState.Off, Hypervisor.VmsTagged(gamespaceId).Single(v => v.Id == vm.Id).State);
+
+        if (route is "delete" or "delete-op")
+            Assert.DoesNotContain(Hypervisor.VmsTagged(gamespaceId), v => v.Id == vm.Id);
 
         var (method, key) = route switch
         {
