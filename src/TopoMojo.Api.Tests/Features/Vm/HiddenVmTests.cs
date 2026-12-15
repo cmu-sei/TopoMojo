@@ -65,6 +65,35 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
     private void PrepareConsole(HypervisorVm vm) =>
         Hypervisor.SetConsole(vm.Id, TestData.VmConsole(vm, "https://hypervisor.test"));
 
+    /// <summary>
+    /// The request reached <paramref name="vm"/>: a read returns it, and an action makes the hypervisor call the
+    /// route maps to, for that VM (or, for the option lists, its gamespace).
+    /// </summary>
+    private async Task AssertReached(string route, HttpResponseMessage response, HypervisorVm vm, string gamespaceId)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{route}: {(int)response.StatusCode}");
+
+        if (route is "load" or "console")
+        {
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            Assert.Equal(vm.Id, body.RootElement.GetProperty("id").GetString());
+            return;
+        }
+
+        var (method, key) = route switch
+        {
+            "stop" or "delete-op" => ("ChangeState", vm.Id),
+            "delete" => ("Delete", vm.Id),
+            "change" => ("ChangeConfiguration", vm.Id),
+            "answer" => ("Answer", vm.Id),
+            "isos" => ("GetVmIsoOptions", gamespaceId),
+            "nets" => ("GetVmNetOptions", gamespaceId),
+            _ => throw new ArgumentOutOfRangeException(nameof(route))
+        };
+
+        Assert.NotEmpty(Hypervisor.CallsTo(method, key));
+    }
+
     [Theory]
     [MemberData(nameof(Routes))]
     public async Task A_player_is_refused_a_hidden_vm(string route)
@@ -86,7 +115,7 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
 
         var response = await Send(Client(scene.Player), route, scene.Visible);
 
-        Assert.True(response.IsSuccessStatusCode, $"{route}: {(int)response.StatusCode}");
+        await AssertReached(route, response, scene.Visible, scene.Gamespace.Id);
     }
 
     /// <summary>In a gamespace launched from TopoMojo the manager is the launching player.</summary>
@@ -123,7 +152,7 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
 
         var response = await Send(Client(administrator), route, scene.Hidden);
 
-        Assert.True(response.IsSuccessStatusCode, $"{route}: {(int)response.StatusCode}");
+        await AssertReached(route, response, scene.Hidden, scene.Gamespace.Id);
     }
 
     [Theory]
@@ -139,7 +168,7 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
 
         var response = await Send(Client(observer), route, scene.Hidden);
 
-        Assert.True(response.IsSuccessStatusCode, $"{route}: {(int)response.StatusCode}");
+        await AssertReached(route, response, scene.Hidden, scene.Gamespace.Id);
     }
 
     /// <summary>Observers can't delete a visible VM, and a hidden one is no different.</summary>
