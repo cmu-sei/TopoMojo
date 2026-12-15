@@ -12,17 +12,9 @@ using HypervisorVm = TopoMojo.Hypervisor.Vm;
 
 namespace TopoMojo.Api.Tests.Features.Vm;
 
-/// <summary>A host whose hypervisor is Proxmox-shaped.</summary>
-public class ProxmoxVmFactory : TopoMojoAppFactory
-{
-    public ProxmoxVmFactory() : base(HypervisorFlavor.Proxmox)
-    {
-    }
-}
-
 /// <summary>The VM routes whose answer depends on the hypervisor being Proxmox.</summary>
-public class ProxmoxVmTests(DatabaseFixture fixture, ProxmoxVmFactory factory)
-    : ApiTestBase(fixture, factory), IClassFixture<ProxmoxVmFactory>
+public class ProxmoxVmTests(DatabaseFixture fixture, ProxmoxFactory factory)
+    : ApiTestBase(fixture, factory), IClassFixture<ProxmoxFactory>
 {
     /// <summary>Proxmox answers a VM it doesn't hold with a VM that has no id, rather than with null.</summary>
     [Fact]

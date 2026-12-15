@@ -245,7 +245,11 @@ public sealed class JanitorOrphanedDocumentTests(DatabaseFixture database) : Dat
 
         Assert.Empty(await CreateJanitor(fixture).CleanupOrphanedDocuments(Live));
     }
+}
 
+/// <summary>The document id check on its own, so it runs without a database.</summary>
+public sealed class WorkspaceDocumentIdTests
+{
     [Theory]
     [InlineData("0123456789abcdef0123456789abcdef", "", true)]
     [InlineData("0123456789ABCDEF0123456789ABCDEF", "", true)]

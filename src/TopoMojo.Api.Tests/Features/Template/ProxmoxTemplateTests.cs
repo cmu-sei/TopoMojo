@@ -15,20 +15,12 @@ using Xunit;
 
 namespace TopoMojo.Api.Tests.Features.Templates;
 
-/// <summary>A host whose hypervisor is Proxmox-shaped: templates are template VMs, not disk files.</summary>
-public class ProxmoxTemplateFactory : TopoMojoAppFactory
-{
-    public ProxmoxTemplateFactory() : base(HypervisorFlavor.Proxmox)
-    {
-    }
-}
-
 /// <summary>
 /// The template routes whose result depends on the hypervisor: Proxmox templates name a template VM, which
 /// unlink and clone repoint, and its guest settings are split on line breaks only.
 /// </summary>
-public class ProxmoxTemplateTests(DatabaseFixture fixture, ProxmoxTemplateFactory factory)
-    : ApiTestBase(fixture, factory), IClassFixture<ProxmoxTemplateFactory>
+public class ProxmoxTemplateTests(DatabaseFixture fixture, ProxmoxFactory factory)
+    : ApiTestBase(fixture, factory), IClassFixture<ProxmoxFactory>
 {
     private static readonly JsonSerializerOptions DetailJson = new(JsonSerializerDefaults.Web);
 

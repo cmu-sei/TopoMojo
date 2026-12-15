@@ -103,6 +103,38 @@ public class FakeHypervisorTests
         }
     }
 
+    [Theory]
+    [InlineData(HypervisorFlavor.VSphere)]
+    [InlineData(HypervisorFlavor.Proxmox)]
+    public async Task A_vm_the_service_does_not_hold_loads_as_the_real_service_answers_it(HypervisorFlavor flavor)
+    {
+        var real = flavor == HypervisorFlavor.Proxmox ? RealProxmox() : RealVSphere();
+        var fake = new FakeHypervisor(flavor, flavor == HypervisorFlavor.Proxmox ? ProxmoxOptions() : Options());
+        string id = TestData.NewId();
+
+        var expected = await real.Load(id);
+        var actual = await fake.Load(id);
+
+        Assert.Equal((expected is null, expected?.Id, expected?.HypervisorType), (actual is null, actual?.Id, actual?.HypervisorType));
+    }
+
+    [Theory]
+    [InlineData(HypervisorFlavor.VSphere)]
+    [InlineData(HypervisorFlavor.Proxmox)]
+    public async Task The_console_of_a_vm_the_service_does_not_hold_matches_the_real_service(HypervisorFlavor flavor)
+    {
+        var real = flavor == HypervisorFlavor.Proxmox ? RealProxmox() : RealVSphere();
+        var fake = new FakeHypervisor(flavor, flavor == HypervisorFlavor.Proxmox ? ProxmoxOptions() : Options());
+        string id = TestData.NewId();
+
+        var expected = await real.Display(id);
+        var actual = await fake.Display(id);
+
+        Assert.Equal(
+            (expected.Id, expected.Name, expected.State, expected.Error, expected.Activity?.Kind),
+            (actual.Id, actual.Name, actual.State, actual.Error, actual.Activity?.Kind));
+    }
+
     [Fact]
     public void Guest_setting_separators_match_the_real_services()
     {

@@ -413,7 +413,7 @@ public sealed class FakeHypervisor(HypervisorFlavor flavor, HypervisorServiceCon
     /// <summary>
     /// A VM an operation acts on. The real services' <c>GetVmContext</c> throws
     /// <c>InvalidOperationException("ResourceNotFound")</c> for an id or name they do not hold; only
-    /// <c>Load</c> answers null.
+    /// <c>Load</c> answers without throwing (null on vSphere, a VM with no id on Proxmox).
     /// </summary>
     private Vm Require(string id) => Lookup(id) ?? throw new InvalidOperationException("ResourceNotFound");
 
