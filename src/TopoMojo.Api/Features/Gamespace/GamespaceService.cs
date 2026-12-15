@@ -317,6 +317,24 @@ namespace TopoMojo.Api.Services
 
             gamespace.Challenge = sb.ToString();
 
+            // a transform may fill in part of the challenge ISO path, but not move it to another folder
+            string rawIso = spec.Challenge.Iso?.File;
+
+            if (rawIso is not null && rawIso.Contains("##"))
+            {
+                var expanded = JsonSerializer.Deserialize<ChallengeSpec>(gamespace.Challenge, JsonOptions);
+
+                if (IsoPathRule.ExpansionMoves(rawIso, expanded.Challenge.Iso.File))
+                {
+                    Logger.LogWarning(
+                        "gamespace {id}: transforms move the challenge ISO path {raw} to {iso}; it gets no challenge ISO",
+                        gamespace.Id, rawIso, expanded.Challenge.Iso.File);
+
+                    expanded.Challenge.Iso.File = "";
+                    gamespace.Challenge = JsonSerializer.Serialize(expanded, JsonOptions);
+                }
+            }
+
             await _store.Create(gamespace);
         }
 

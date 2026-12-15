@@ -34,6 +34,28 @@ namespace TopoMojo.Api.Extensions
         }
 
         /// <summary>
+        /// Whether filling in a path's transforms (<c>##name##</c>) moved it elsewhere: it gained a datastore
+        /// (<c>[</c>), a backslash, a leading <c>/</c> or a <c>..</c> segment, or, when its first folder held no
+        /// transform, it now names a different first folder.
+        /// </summary>
+        public static bool ExpansionMoves(string raw, string expanded)
+        {
+            if (string.IsNullOrEmpty(expanded) || expanded == raw)
+                return false;
+
+            int slash = raw.IndexOf('/');
+            bool fixedFolder = slash > 0 && !raw[..slash].Contains("##");
+
+            return Count(expanded, '[') > Count(raw, '[')
+                || Count(expanded, '\\') > Count(raw, '\\')
+                || (expanded.StartsWith('/') && !raw.StartsWith('/'))
+                || (HasParentSegment(expanded) && !HasParentSegment(raw))
+                || (fixedFolder && !expanded.StartsWith(raw[..(slash + 1)]));
+        }
+
+        private static int Count(string value, char c) => value.Count(x => x == c);
+
+        /// <summary>
         /// Whether <paramref name="path"/> is well formed and its first folder is the public folder or one of
         /// <paramref name="folders"/>.
         /// </summary>

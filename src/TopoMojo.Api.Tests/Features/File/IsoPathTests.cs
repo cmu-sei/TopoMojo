@@ -407,6 +407,43 @@ public class IsoPathTests(DatabaseFixture fixture, TopoMojoAppFactory factory) :
         return gamespace;
     }
 
+    /// <summary>
+    /// A player registers for a workspace whose challenge mounts <c>&lt;workspace&gt;/##iso##</c> on
+    /// <c>kali</c>, with the transform <c>iso</c> = <paramref name="transform"/>; returns the stored
+    /// gamespace's challenge ISO path.
+    /// </summary>
+    private async Task<(Data.Workspace Workspace, string Iso)> RegisterWithIsoTransform(string transform)
+    {
+        var workspace = TestData.Workspace(audience: "everyone");
+        var spec = ChallengeWithIso($"{workspace.Id}/##iso##");
+        spec.Transforms = [new StringKeyValue { Key = "iso", Value = transform }];
+        workspace.Challenge = JsonSerializer.Serialize(spec, TestData.ChallengeJson);
+        await Seed(workspace, TestData.Template(workspace.Id, name: "kali"));
+        var player = await Actor().SeedAsync(Ct);
+
+        var response = await Client(player).PostAsync("api/gamespace", Body(TestData.Registration(workspace.Id)), Ct);
+        var state = await Read<GameState>(response);
+        var stored = TestData.StoredChallenge(await StoredGamespace(state.Id));
+
+        return (workspace, stored.Challenge.Iso.File);
+    }
+
+    [Fact]
+    public async Task Registration_keeps_a_challenge_iso_a_transform_picks_in_its_workspaces_folder()
+    {
+        var (workspace, iso) = await RegisterWithIsoTransform("list:1:b.iso");
+
+        Assert.Equal($"{workspace.Id}/b.iso", iso);
+    }
+
+    [Fact]
+    public async Task Registration_drops_a_challenge_iso_a_transform_moves_to_another_folder()
+    {
+        var (_, iso) = await RegisterWithIsoTransform($"list:1:[iso]{TestData.NewId()}/answers.iso");
+
+        Assert.True(string.IsNullOrEmpty(iso));
+    }
+
     [Fact]
     public async Task Gamespace_deploy_mounts_a_stored_iso_in_another_workspaces_folder()
     {
