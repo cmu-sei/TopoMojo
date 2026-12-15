@@ -19,7 +19,7 @@ public class SessionRequestCountTests(DatabaseFixture fixture, TopoMojoAppFactor
     public async Task An_open_connection_is_counted_under_its_session()
     {
         var actor = await Actor().SeedAsync(Ct);
-        await using var hub = HubConnectionFor($"hub?access_token={await TicketFor(actor)}");
+        await using var hub = HubConnectionFor($"hub?access_token={await UserTicket(actor)}");
 
         await hub.StartAsync(Ct);
 
@@ -30,7 +30,7 @@ public class SessionRequestCountTests(DatabaseFixture fixture, TopoMojoAppFactor
     public async Task A_closed_connection_is_no_longer_counted_once_the_server_has_disconnected_it()
     {
         var actor = await Actor().SeedAsync(Ct);
-        var hub = HubConnectionFor($"hub?access_token={await TicketFor(actor)}");
+        var hub = HubConnectionFor($"hub?access_token={await UserTicket(actor)}");
         await hub.StartAsync(Ct);
 
         await hub.DisposeAsync();

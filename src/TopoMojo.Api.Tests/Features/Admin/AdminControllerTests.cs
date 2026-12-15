@@ -94,7 +94,7 @@ public class AdminControllerTests(DatabaseFixture fixture, TopoMojoAppFactory fa
         var listener = await Actor().SeedAsync(Ct);
         string text = $"announcement {TestData.NewId()}";
         var received = new TaskCompletionSource<Announcement>(TaskCreationOptions.RunContinuationsAsynchronously);
-        await using var hub = HubConnectionFor($"hub?access_token={await TicketFor(listener)}");
+        await using var hub = HubConnectionFor($"hub?access_token={await UserTicket(listener)}");
         hub.On<Announcement>(nameof(IHubEvent.GlobalEvent), e =>
         {
             if (e.Model == text)

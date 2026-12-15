@@ -49,8 +49,18 @@ public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFa
     /// <summary>A caller whose user row and memberships go into this test's database.</summary>
     protected TestActorBuilder Actor() => new(Db);
 
-    /// <summary>A client carrying <paramref name="actor"/>'s bearer token.</summary>
-    protected HttpClient Client(TestActor actor) => ClientFor(Guid.Parse(actor.Id), actor.Name);
+    /// <summary>
+    /// A client carrying <paramref name="actor"/>'s bearer token. The shared client sends the id as a dashed
+    /// lowercase Guid, so an actor seeded with any other id needs a client built by hand.
+    /// </summary>
+    protected HttpClient Client(TestActor actor)
+    {
+        if (!Guid.TryParse(actor.Id, out var id) || id.ToString() != actor.Id)
+            throw new ArgumentException(
+                $"Client(actor) can only sign in an actor whose id is a dashed lowercase Guid, not '{actor.Id}'.", nameof(actor));
+
+        return ClientFor(id, actor.Name);
+    }
 
     /// <summary>
     /// A fresh client carrying only this test's session header: no token, no cookies kept. Add the
@@ -172,9 +182,17 @@ public abstract partial class ApiTestBase(DatabaseFixture fixture, TopoMojoAppFa
         return response;
     }
 
-    /// <summary>A near miss refused by <c>Forbid()</c>: 403, empty body, nothing written, no hypervisor call.</summary>
-    protected Task<HttpResponseMessage> AssertForbidden(Func<Task<HttpResponseMessage>> request, params string[] hypervisorKeys) =>
-        AssertRefused(HttpStatusCode.Forbidden, null, request, hypervisorKeys);
+    /// <summary>
+    /// A near miss refused by <c>Forbid()</c>: 403, empty body, nothing written, and no hypervisor call
+    /// mentioning <paramref name="hypervisorKeys"/>.
+    /// </summary>
+    protected async Task<HttpResponseMessage> AssertForbidden(Func<Task<HttpResponseMessage>> request, params string[] hypervisorKeys)
+    {
+        var response = await AssertRefused(HttpStatusCode.Forbidden, null, request, hypervisorKeys);
+        Assert.Equal("", await response.Content.ReadAsStringAsync(Ct));
+
+        return response;
+    }
 
     /// <summary>Reads a success body the way TopoMojo writes it.</summary>
     protected static Task<T> Read<T>(HttpResponseMessage response) => ReadAsync<T>(response, Json);

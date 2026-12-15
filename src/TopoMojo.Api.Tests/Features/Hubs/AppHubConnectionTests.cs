@@ -25,7 +25,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     public async Task A_ticket_in_the_query_string_opens_a_connection()
     {
         var actor = await Actor().SeedAsync(Ct);
-        string ticket = await TicketFor(actor);
+        string ticket = await UserTicket(actor);
         await using var hub = HubConnectionFor($"hub?access_token={ticket}");
 
         await hub.StartAsync(Ct);
@@ -48,7 +48,7 @@ public class AppHubConnectionTests(DatabaseFixture fixture, TopoMojoAppFactory f
     public async Task A_ticket_already_spent_is_refused()
     {
         var actor = await Actor().SeedAsync(Ct);
-        string ticket = await TicketFor(actor);
+        string ticket = await UserTicket(actor);
         await using (var first = HubConnectionFor($"hub?access_token={ticket}"))
             await first.StartAsync(Ct);
         await using var second = HubConnectionFor($"hub?access_token={ticket}");
