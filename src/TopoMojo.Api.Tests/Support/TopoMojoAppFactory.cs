@@ -157,12 +157,12 @@ public class TopoMojoAppFactory : CrucibleApiFactory<Program>
 
         builder.ConfigureAppConfiguration(configuration =>
         {
-            // A setting in the shell that runs the tests (Core__..., DOTNET_Core__..., FileUpload__...) must not
+            // A setting in the shell that runs the tests (Core__..., DOTNET_Core__..., ASPNETCORE_Core__...) must not
             // change what a test sees, so the host reads the application's own files and these settings only.
             foreach (var source in configuration.Sources.OfType<EnvironmentVariablesConfigurationSource>().ToList())
                 configuration.Sources.Remove(source);
 
-            // The host's own configuration, chained in, reads DOTNET_ variables; keep the rest of it.
+            // The host's own configuration, chained in, reads DOTNET_ and ASPNETCORE_ variables; keep the rest of it.
             for (int i = 0; i < configuration.Sources.Count; i++)
             {
                 if (configuration.Sources[i] is ChainedConfigurationSource { Configuration: IConfigurationRoot host })
