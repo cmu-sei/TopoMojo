@@ -42,12 +42,15 @@ namespace TopoMojo.Api.Data.Extensions
                 : template.Name;
         }
 
+        /// <remarks>A gamespace whose workspace was deleted has no templates.</remarks>
         private static Template FindByName(Gamespace gamespace, string name)
         {
-            return gamespace.Workspace.Templates
+            var templates = gamespace.Workspace?.Templates ?? [];
+
+            return templates
                 .Where(t => t.Name == name)
                 .FirstOrDefault()
-                ?? gamespace.Workspace.Templates
+                ?? templates
                     .Where(t => t.Name == $"{name}_v{gamespace.Variant + 1}")
                     .FirstOrDefault();
         }

@@ -142,6 +142,40 @@ public class HiddenVmTests(DatabaseFixture fixture, TopoMojoAppFactory factory) 
         await AssertForbidden(() => Client(manager).GetAsync($"api/vm/{vm.Id}", Ct));
     }
 
+    /// <summary>
+    /// A gamespace whose workspace was deleted has no templates to say which VMs are visible, so its VMs are
+    /// treated as hidden, as its VM list already treats them.
+    /// </summary>
+    private async Task<(Data.Gamespace Gamespace, HypervisorVm Vm, TestActor Player)> SeedOrphanedGamespace()
+    {
+        var workspace = TestData.Workspace();
+        var gamespace = TestData.Gamespace(workspace, managerId: TestData.NewId());
+        gamespace.WorkspaceId = null;
+        await Seed(gamespace);
+        var player = await Actor().PlayerOn(gamespace.Id).SeedAsync(Ct);
+
+        return (gamespace, Hypervisor.AddVm("web", gamespace.Id), player);
+    }
+
+    [Fact]
+    public async Task A_player_is_refused_a_vm_of_a_gamespace_whose_workspace_was_deleted()
+    {
+        var (_, vm, player) = await SeedOrphanedGamespace();
+
+        await AssertForbidden(() => Client(player).GetAsync($"api/vm/{vm.Id}", Ct));
+    }
+
+    [Fact]
+    public async Task An_administrator_stops_a_vm_of_a_gamespace_whose_workspace_was_deleted()
+    {
+        var (gamespace, vm, _) = await SeedOrphanedGamespace();
+        var administrator = await Actor().WithRole(UserRole.Administrator).SeedAsync(Ct);
+
+        var response = await Send(Client(administrator), "stop", vm);
+
+        await AssertReached("stop", response, vm, gamespace.Id);
+    }
+
     [Theory]
     [MemberData(nameof(Routes))]
     public async Task An_administrator_reaches_a_hidden_vm(string route)
