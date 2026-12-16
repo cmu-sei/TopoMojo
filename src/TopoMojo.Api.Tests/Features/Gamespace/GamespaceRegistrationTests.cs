@@ -241,6 +241,24 @@ public class GamespaceRegistrationTests(DatabaseFixture fixture, TopoMojoAppFact
     }
 
     [Fact]
+    public async Task Register_with_start_deploys_a_workspace_whose_challenge_has_no_variants()
+    {
+        var workspace = await SeedWorkspace(new ChallengeSpec { Variants = [] });
+        var template = TestData.Template(workspace.Id);
+        await Seed(template);
+        var caller = await Actor().SeedAsync(Ct);
+        var registration = TestData.Registration(workspace.Id);
+        registration.StartGamespace = true;
+
+        var response = await Client(caller).PostAsync("api/gamespace", Body(registration), Ct);
+        await AssertStatus(HttpStatusCode.OK, response);
+        var state = await Read<GameState>(response);
+
+        Assert.Equal([$"{template.Name}#{state.Id}"], Hypervisor.VmsTagged(state.Id).Select(v => v.Name));
+        Assert.Null(TestData.StoredChallenge(await StoredGamespace(state.Id)).Challenge);
+    }
+
+    [Fact]
     public async Task Register_returns_a_launch_url_on_the_request_host()
     {
         var workspace = await SeedWorkspace();

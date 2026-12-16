@@ -318,7 +318,7 @@ namespace TopoMojo.Api.Services
             gamespace.Challenge = sb.ToString();
 
             // a transform may fill in part of the challenge ISO path, but not move it to another folder
-            string rawIso = spec.Challenge.Iso?.File;
+            string rawIso = spec.Challenge?.Iso?.File;
 
             if (rawIso is not null && rawIso.Contains("##"))
             {
