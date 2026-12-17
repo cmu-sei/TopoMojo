@@ -96,11 +96,13 @@ public class DatastoreUploadTests(DatabaseFixture fixture, DatastoreUploadFactor
     {
         var (_, editor) = await SeedEditor();
         string publicKey = System.Guid.Empty.ToString();
+        // a name of its own: other tests in this class upload to the same public folder
+        string file = $"tools-{TestData.Short()}.iso";
 
         await AssertRefused(HttpStatusCode.InternalServerError, "Error", () => Client(editor).PostAsync(
-            "api/file/upload", UploadForm("tools.iso", Content, size: Content.Length), Ct));
+            "api/file/upload", UploadForm(file, Content, size: Content.Length), Ct));
 
-        Assert.Empty(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), publicKey));
+        Assert.Empty(Hypervisor.CallsTo(nameof(IHypervisorService.UploadFileToDatastore), file));
         Assert.Empty(FilesUnder(StagingDir(publicKey, editor)));
     }
 
