@@ -151,8 +151,9 @@ namespace TopoMojo.Api.Services
         /// <param name="subjectId"></param>
         /// <param name="subjectName"></param>
         /// <param name="sudo"></param>
+        /// <param name="admin">An administrator's challenge may name ISOs in any folder.</param>
         /// <returns>Workspace</returns>
-        public async Task<Workspace> Create(NewWorkspace model, string subjectId, string subjectName, bool sudo = false)
+        public async Task<Workspace> Create(NewWorkspace model, string subjectId, string subjectName, bool sudo = false, bool admin = false)
         {
             var workspace = Mapper.Map<Data.Workspace>(model);
 
@@ -175,6 +176,11 @@ namespace TopoMojo.Api.Services
             if (workspace.TemplateLimit == 0)
                 workspace.TemplateLimit = CoreOptions.DefaultTemplateLimit;
 
+            // unless the caller is an administrator, a new workspace's challenge may name ISOs only in the
+            // public folder (its own folder is empty)
+            if (!admin && IsoFiles(ReadChallenge(workspace.Challenge)).Any(file => !IsoPathRule.IsInFolder(file, workspace.Id)))
+                throw new ActionForbidden();
+
             workspace.Workers.Add(new Data.Worker
             {
                 SubjectId = subjectId,
@@ -189,10 +195,10 @@ namespace TopoMojo.Api.Services
             return Mapper.Map<Workspace>(workspace);
         }
 
-        public async Task<Workspace> Clone(string id)
+        public async Task<Workspace> Clone(string id, User actor)
         {
             return Mapper.Map<Workspace>(
-                await _store.Clone(id, CoreOptions.Tenant)
+                await _store.Clone(id, CoreOptions.Tenant, actor.Id, actor.Name)
             );
         }
 
@@ -258,9 +264,21 @@ namespace TopoMojo.Api.Services
             ;
         }
 
-        public async Task UpdateChallenge(string id, ChallengeSpec spec)
+        /// <summary>
+        /// Update a workspace's challenge. Unless <paramref name="sudo"/>, a new ISO path must be in the
+        /// workspace's folder or the public folder.
+        /// </summary>
+        public async Task UpdateChallenge(string id, ChallengeSpec spec, bool sudo = false)
         {
             var entity = await _store.Retrieve(id);
+
+            if (!sudo)
+            {
+                var stored = IsoFiles(ReadChallenge(entity.Challenge));
+
+                if (IsoFiles(spec).Except(stored).Any(file => !IsoPathRule.IsInFolder(file, id)))
+                    throw new ActionForbidden();
+            }
 
             foreach (var variant in spec.Variants)
             {
@@ -278,6 +296,33 @@ namespace TopoMojo.Api.Services
 
             entity.Challenge = JsonSerializer.Serialize(spec, JsonOptions);
             await _store.Update(entity);
+        }
+
+        /// <summary>
+        /// The challenge spec <paramref name="json"/> holds, or null when it is empty or isn't a spec (it then
+        /// names no ISO, and nothing can deploy from it).
+        /// </summary>
+        private ChallengeSpec ReadChallenge(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+
+            try
+            {
+                return JsonSerializer.Deserialize<ChallengeSpec>(json, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static string[] IsoFiles(ChallengeSpec spec)
+        {
+            return [.. (spec?.Variants ?? [])
+                .Select(v => v?.Iso?.File)
+                .Append(spec?.Challenge?.Iso?.File)
+                .Where(f => f.NotEmpty())];
         }
 
         /// <summary>

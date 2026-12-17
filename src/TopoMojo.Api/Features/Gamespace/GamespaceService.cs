@@ -311,11 +311,30 @@ namespace TopoMojo.Api.Services
                 JsonSerializer.Serialize(spec, JsonOptions)
             );
 
-            // apply transforms
+            // apply transforms, escaped so a value stays inside the JSON string it fills in
             foreach (var kvp in spec.Transforms)
-                sb.Replace($"##{kvp.Key}##", kvp.Value);
+                sb.Replace($"##{kvp.Key}##", JsonEncodedText.Encode(kvp.Value ?? "").ToString());
 
             gamespace.Challenge = sb.ToString();
+
+            // a transform may fill in part of the challenge ISO path, but not move it to another folder
+            string rawIso = spec.Challenge?.Iso?.File;
+
+            if (rawIso is not null && rawIso.Contains("##"))
+            {
+                var expanded = JsonSerializer.Deserialize<ChallengeSpec>(gamespace.Challenge, JsonOptions);
+
+                if (IsoPathRule.ExpansionMoves(rawIso, expanded.Challenge.Iso.File))
+                {
+                    // the expanded path isn't logged: transforms can hold secrets such as the grader key
+                    Logger.LogWarning(
+                        "gamespace {id}: transforms move the challenge ISO path {raw} out of its folder; it gets no challenge ISO",
+                        gamespace.Id, rawIso);
+
+                    expanded.Challenge.Iso.File = "";
+                    gamespace.Challenge = JsonSerializer.Serialize(expanded, JsonOptions);
+                }
+            }
 
             await _store.Create(gamespace);
         }
@@ -474,6 +493,59 @@ namespace TopoMojo.Api.Services
             return result;
         }
 
+        /// <summary>
+        /// Whether <paramref name="vmName"/> (tagged) is a gamespace VM its players don't see: one whose
+        /// template is hidden, or that matches no template.
+        /// </summary>
+        public async Task<bool> IsHiddenGamespaceVm(string vmName)
+        {
+            string tag = vmName?.Tag();
+
+            if (string.IsNullOrEmpty(tag))
+                return false;
+
+            var gamespace = await _store.Load(tag);
+
+            return gamespace is not null && !gamespace.IsTemplateVisible(vmName);
+        }
+
+        /// <summary>
+        /// The ISO path a VM was deployed with: its template's ISO, or the challenge ISO when the challenge
+        /// targets it. Null when there is none or the VM matches no template.
+        /// </summary>
+        public async Task<string> DeployedIso(string vmName)
+        {
+            string tag = vmName.Tag();
+
+            var gamespace = await _store.Load(tag);
+
+            if (gamespace is not null)
+            {
+                var template = gamespace.FindTemplate(vmName);
+
+                if (template is null)
+                    return null;
+
+                if (template.Iso.NotEmpty())
+                    return template.Iso;
+
+                var spec = JsonSerializer.Deserialize<ChallengeSpec>(gamespace.Challenge ?? "{}", JsonOptions);
+
+                bool targeted = (spec.Challenge?.Iso?.Targets ?? "")
+                    .ToLower()
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Contains(template.DeployedName().ToLower());
+
+                return targeted ? spec.Challenge.Iso.File : null;
+            }
+
+            var workspace = await _workspaceStore.Load(tag);
+
+            return workspace?.Templates
+                .FirstOrDefault(t => t.Name == vmName.Untagged())
+                ?.Iso;
+        }
+
         private async Task Deploy(TopoMojo.Api.Data.Gamespace gamespace, bool sudo = false)
         {
             var tasks = new List<Task<Vm>>();
@@ -495,16 +567,19 @@ namespace TopoMojo.Api.Services
                 if (template.Variant > 0 && template.Name.EndsWith($"_v{template.Variant}"))
                     template.Name = template.Name[..template.Name.LastIndexOf('_')];
 
-                // apply template macro substitutions
+                // apply template macro substitutions; the detail is JSON, so a value is escaped to stay inside
+                // the string it fills in
                 foreach (var kvp in spec.Transforms)
                 {
                     template.Guestinfo = template.Guestinfo?.Replace($"##{kvp.Key}##", kvp.Value);
-                    template.Detail = template.Detail?.Replace($"##{kvp.Key}##", kvp.Value);
+                    template.Detail = template.Detail?.Replace($"##{kvp.Key}##", JsonEncodedText.Encode(kvp.Value ?? "").ToString());
                 }
 
                 // apply challenge iso
                 if (string.IsNullOrEmpty(template.Iso) && isoTargets.Contains(template.Name.ToLower()))
                     template.Iso = $"{spec.Challenge.Iso.File}";
+
+                template.Iso = TemplateService.CheckDeployIso(Logger, template.Iso, gamespace.WorkspaceId, template.Name, gamespace.Id);
 
                 // expand replicas
                 int replicas = template.Replicas < 0
@@ -1103,6 +1178,29 @@ namespace TopoMojo.Api.Services
         public async Task<bool> CanManage(string id, string actorId)
         {
             return await _store.CanManage(id, actorId);
+        }
+
+        /// <summary>
+        /// The player a ticket for gamespace <paramref name="id"/> signs in as: the player whose subject is
+        /// <paramref name="subjectId"/>, or without one the manager-player (or the only player).
+        /// </summary>
+        public async Task<RegistrationPlayer> FindTicketPlayer(string id, string subjectId)
+        {
+            var gamespace = await _store.Load(id) ?? throw new ResourceNotFound();
+
+            if (gamespace.HasEnded || gamespace.IsExpired)
+                throw new GamespaceIsExpired();
+
+            var players = gamespace.Players;
+
+            var player = subjectId.NotEmpty()
+                ? players.FirstOrDefault(p => p.SubjectId == subjectId)
+                : players.FirstOrDefault(p => p.Permission == Permission.Manager)
+                    ?? (players.Count == 1 ? players.Single() : null);
+
+            return player is null
+                ? throw new ResourceNotFound()
+                : new RegistrationPlayer { SubjectId = player.SubjectId, SubjectName = player.SubjectName };
         }
 
         public async Task<bool> CanInteract(string id, string actorId)

@@ -1,0 +1,7 @@
+# The block of the Crucible API test standard's editorconfig that the test project depends on.
+
+[*.cs]
+
+# A skipped test reports nothing. A test that has nothing to assert under some condition uses
+# Assert.SkipWhen or Assert.SkipUnless; a static Skip fails the build.
+dotnet_diagnostic.xUnit1004.severity = warning

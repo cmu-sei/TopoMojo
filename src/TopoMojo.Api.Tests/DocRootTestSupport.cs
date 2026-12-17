@@ -8,7 +8,6 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using AutoMapper;
-using Microsoft.EntityFrameworkCore;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using TopoMojo.Hypervisor;
@@ -23,15 +22,15 @@ internal sealed class DocRootFixture : IDisposable
     public string Root { get; } = System.IO.Path.Combine(
         System.IO.Path.GetTempPath(), "topomojo-api-tests", Guid.NewGuid().ToString(), "docs");
 
-    public DocRootFixture()
+    /// <param name="db">
+    /// A context on the test's own database (<c>DatabaseTestBase.NewContext()</c>), which this disposes; none
+    /// for a test of the files alone, which then has no <see cref="Store"/>.
+    /// </param>
+    public DocRootFixture(TopoMojoDbContext db = null)
     {
         Directory.CreateDirectory(Root);
-        Db = new TopoMojoDbContextInMemory(
-            new DbContextOptionsBuilder<TopoMojoDbContextInMemory>()
-                .UseInMemoryDatabase(Guid.NewGuid().ToString())
-                .Options
-        );
-        Store = new WorkspaceStore(Db);
+        Db = db;
+        Store = db is null ? null : new WorkspaceStore(db);
     }
 
     public TopoMojoDbContext Db { get; }
@@ -61,7 +60,7 @@ internal sealed class DocRootFixture : IDisposable
 
     public void Dispose()
     {
-        Db.Dispose();
+        Db?.Dispose();
         string parent = System.IO.Path.GetDirectoryName(Root);
         if (Directory.Exists(parent))
             Directory.Delete(parent, recursive: true);

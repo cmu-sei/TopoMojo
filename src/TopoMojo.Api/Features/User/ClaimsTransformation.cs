@@ -83,6 +83,11 @@ public class UserClaimsTransformation
             if (!_cache.TryGetValue(serviceAccountClientId, out Models.User serviceAccountUser))
             {
                 serviceAccountUser = await _svc.FindByServiceAccountClientId(serviceAccountClientId) ?? throw new UserServiceAccountResolutionFailed(serviceAccountClientId);
+
+                // TopoMojo's own Disabled role wins over anything the token says
+                if (serviceAccountUser.AppRole == UserRole.Disabled)
+                    throw new UserDisabled();
+
                 _cache.Set(serviceAccountClientId, serviceAccountUser, _cacheTimeout);
             }
 
@@ -98,6 +103,10 @@ public class UserClaimsTransformation
                     Id = subject,
                     Name = principal.Name()
                 };
+
+                // TopoMojo's own Disabled role wins over any role the identity provider gives
+                if (user.AppRole == UserRole.Disabled)
+                    throw new UserDisabled();
 
                 // resolve role among available roles between app and IDP
                 user.Role = await ResolveUserRole(principal, user);
@@ -135,7 +144,12 @@ public class UserClaimsTransformation
 
             foreach (var mappedRole in userRolesClaimMap)
             {
-                if (roleClaims.Contains(mappedRole.Key) && Enum.TryParse<UserRole>(mappedRole.Value, out var typedRole))
+                // the identity provider can't disable a user: a map entry to Disabled is ignored
+                if (
+                    roleClaims.Contains(mappedRole.Key) &&
+                    Enum.TryParse<UserRole>(mappedRole.Value, out var typedRole) &&
+                    typedRole != UserRole.Disabled
+                )
                 {
                     idpResolvedRoles.Add(typedRole);
                 }
@@ -165,7 +179,8 @@ public class UserClaimsTransformation
         }
 
 
-        var effectiveRole = UserService.ResolveEffectiveRole([.. idpResolvedRoles, user.Role]);
+        // combine with the app role, not user.Role: that already holds the identity provider's previous role
+        var effectiveRole = UserService.ResolveEffectiveRole([.. idpResolvedRoles, user.AppRole]);
         logger.LogInformation("User {userId} effective role resolved as {role}", user.Id, effectiveRole);
         return effectiveRole;
     }

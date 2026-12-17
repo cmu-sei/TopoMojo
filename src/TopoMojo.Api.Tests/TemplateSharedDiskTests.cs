@@ -11,6 +11,7 @@ using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using TopoMojo.Hypervisor;
 using Xunit;
+using TopoMojo.Api.Tests.Support;
 
 namespace TopoMojo.Api.Tests;
 
@@ -170,7 +171,7 @@ public class TemplateSharedDiskTests
 /// <summary>
 /// Delete itself: the hypervisor must never be asked to delete a disk another template still uses.
 /// </summary>
-public sealed class TemplateDeleteSharedDiskTests
+public sealed class TemplateDeleteSharedDiskTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string WorkspaceId = "5cd41cbe3f7b4bd0a1f6f4d1e2a3b4c5";
 
@@ -178,9 +179,9 @@ public sealed class TemplateDeleteSharedDiskTests
     { "name": "win10", "eth": [ { "net": "lan", "type": "e1000" } ], "disks": [ { "path": "{{diskPath}}", "size": 40 } ] }
     """;
 
-    private static async Task<List<VmTemplate>> DeleteTemplate(string deletedPath, string otherPath)
+    private async Task<List<VmTemplate>> DeleteTemplate(string deletedPath, string otherPath)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         await fixture.AddWorkspace(WorkspaceId);
         fixture.Db.Templates.AddRange(
             new Data.Template { Id = "source", Name = "source", WorkspaceId = WorkspaceId, Detail = Detail(otherPath) },

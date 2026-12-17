@@ -8,10 +8,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
+using TopoMojo.Api.Tests.Support;
 
 namespace TopoMojo.Api.Tests;
 
-public sealed class WorkspaceDeleteDocumentsTests
+public sealed class WorkspaceDeleteDocumentsTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private static WorkspaceService CreateService(DocRootFixture fixture) => new(
         fixture.Store,
@@ -29,7 +30,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceRemovesItsDocumentAndImages()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         fixture.WriteDocuments(id);
 
@@ -43,7 +44,7 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceLeavesOtherWorkspacesFiles()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
         string other = await fixture.AddWorkspace();
         fixture.WriteDocuments(id);
@@ -61,14 +62,18 @@ public sealed class WorkspaceDeleteDocumentsTests
     [Fact]
     public async Task DeletingAWorkspaceWithoutDocumentsSucceeds()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string id = await fixture.AddWorkspace();
 
         await CreateService(fixture).Delete(id);
 
         Assert.Null(await fixture.Store.Retrieve(id));
     }
+}
 
+/// <summary><c>WorkspaceDocuments.Remove</c> on its own: files only, so these run without a database.</summary>
+public sealed class WorkspaceDocumentsRemoveTests
+{
     [Theory]
     [InlineData("..")]
     [InlineData(".")]

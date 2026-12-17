@@ -132,6 +132,8 @@ namespace TopoMojo.Api
 
             app.UseAuthorization();
 
+            WarnOnDisabledRoleMapping(app);
+
             ValidateTempStorage(Settings.FileUpload);
             CleanupStaleTempFiles(Settings.FileUpload);
 
@@ -144,6 +146,23 @@ namespace TopoMojo.Api
 
                 ep.MapControllers().RequireAuthorization();
             });
+        }
+
+        private void WarnOnDisabledRoleMapping(IApplicationBuilder app)
+        {
+            var disabled = Settings.Oidc.UserRolesClaimMap
+                .Where(m => Enum.TryParse<TopoMojo.Api.Models.UserRole>(m.Value, out var role) && role == TopoMojo.Api.Models.UserRole.Disabled)
+                .Select(m => m.Key)
+                .ToArray();
+
+            if (disabled.Length == 0)
+                return;
+
+            app.ApplicationServices.GetRequiredService<ILoggerFactory>()
+                .CreateLogger<Startup>()
+                .LogWarning(
+                    "Oidc:UserRolesClaimMap maps {claims} to Disabled; the identity provider can't disable a user, so these entries are ignored",
+                    string.Join(", ", disabled));
         }
 
         private void ValidateTempStorage(FileUploadOptions options)

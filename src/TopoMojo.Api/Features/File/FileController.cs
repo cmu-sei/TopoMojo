@@ -82,11 +82,19 @@ public class FileController(
                 string publicTarget = Guid.Empty.ToString();
                 string original = metadata[Meta.OriginalName];
                 string filename = metadata[Meta.Name] ?? original;
-                string key = metadata[Meta.GroupKey] ?? publicTarget;
+                string key = metadata[Meta.GroupKey];
                 long size = Int64.Parse(metadata[Meta.Size] ?? "0");
+
+                // a missing or empty group key, or the empty guid in any format, is the public folder
+                if (string.IsNullOrWhiteSpace(key) || (Guid.TryParse(key, out Guid groupId) && groupId == Guid.Empty))
+                    key = publicTarget;
 
                 if (uploadOptions.MaxFileBytes > 0 && size > uploadOptions.MaxFileBytes)
                     throw new Exception($"File {filename} exceeds the {uploadOptions.MaxFileBytes} byte maximum size.");
+
+                // only an administrator writes to the public folder, in either storage mode
+                if (key == publicTarget && !Actor.IsAdmin)
+                    throw new InvalidOperationException();
 
                 if (key != publicTarget && !workspaceService.CanEdit(key, Actor.Id).Result && !Actor.IsAdmin)
                     throw new InvalidOperationException();

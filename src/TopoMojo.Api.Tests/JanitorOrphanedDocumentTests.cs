@@ -9,10 +9,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
+using TopoMojo.Api.Tests.Support;
 
 namespace TopoMojo.Api.Tests;
 
-public sealed class JanitorOrphanedDocumentTests
+public sealed class JanitorOrphanedDocumentTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string Orphan = "0123456789abcdef0123456789abcdef";
 
@@ -33,7 +34,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepRemovesTheDocumentAndImagesOfAWorkspaceThatNoLongerExists()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         fixture.WriteDocuments(Orphan);
 
         var reports = await CreateJanitor(fixture).CleanupOrphanedDocuments(Live);
@@ -50,7 +51,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepLeavesTheFilesOfExistingWorkspaces()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace();
         fixture.WriteDocuments(live);
         fixture.WriteDocuments(Orphan);
@@ -65,7 +66,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepMatchesWorkspaceIdsWithoutRegardToCase()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace("0123456789ABCDEF0123456789ABCDEF");
         fixture.WriteDocuments(live.ToLowerInvariant());
 
@@ -89,7 +90,7 @@ public sealed class JanitorOrphanedDocumentTests
     [InlineData("00000000-0000-0000-0000-000000000000.md")]
     public async Task SweepLeavesFilesThatAreNotWorkspaceDocuments(string name)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string path = Path.Combine(fixture.Root, name);
         File.WriteAllText(path, "keep");
 
@@ -105,7 +106,7 @@ public sealed class JanitorOrphanedDocumentTests
     [InlineData("00000000-0000-0000-0000-000000000000")]
     public async Task SweepLeavesDirectoriesThatAreNotWorkspaceImageDirectories(string name)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string dir = Path.Combine(fixture.Root, name);
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "keep.png"), "png");
@@ -119,7 +120,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepRecognizesTenantPrefixedIds()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string guid = "11111111-2222-3333-4444-555555555555";
         string tenanted = "dev" + Orphan[3..];
         string otherTenant = "xyz" + Orphan[3..];
@@ -141,7 +142,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepWithoutATenantRecognizesHyphenatedGuids()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string guid = "11111111-2222-3333-4444-555555555555";
         fixture.WriteDocuments(guid);
 
@@ -155,7 +156,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepWithATenantLeavesOtherInstancesHexIdsAlone()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         // Ids of an instance with no tenant, and of a tenant whose prefix is hex, are both
         // 32 hex characters; a "dev" instance sharing the document root must not take them.
         string untenanted = Orphan;
@@ -176,7 +177,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task DryRunReportsOrphansWithoutRemovingThem()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         fixture.WriteDocuments(Orphan);
 
         var reports = await CreateJanitor(fixture).CleanupOrphanedDocuments(new JanitorOptions { DryRun = true });
@@ -189,7 +190,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepLeavesSymlinksAndWhatTheyPointAt()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string target = Path.Combine(Path.GetDirectoryName(fixture.Root), "elsewhere");
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "keep.png"), "png");
@@ -208,7 +209,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepOnlyLooksAtTheTopLevelOfDocRoot()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string live = await fixture.AddWorkspace();
         fixture.WriteDocuments(live);
         string nested = Path.Combine(fixture.ImageDir(live), Orphan + ".md");
@@ -223,7 +224,7 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepLeavesNothingOutsideDocRoot()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         string parent = Path.GetDirectoryName(fixture.Root);
         string sibling = Path.Combine(parent, Orphan + ".md");
         File.WriteAllText(sibling, "keep");
@@ -239,12 +240,16 @@ public sealed class JanitorOrphanedDocumentTests
     [Fact]
     public async Task SweepToleratesAMissingDocRoot()
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
         Directory.Delete(fixture.Root);
 
         Assert.Empty(await CreateJanitor(fixture).CleanupOrphanedDocuments(Live));
     }
+}
 
+/// <summary>The document id check on its own, so it runs without a database.</summary>
+public sealed class WorkspaceDocumentIdTests
+{
     [Theory]
     [InlineData("0123456789abcdef0123456789abcdef", "", true)]
     [InlineData("0123456789ABCDEF0123456789ABCDEF", "", true)]

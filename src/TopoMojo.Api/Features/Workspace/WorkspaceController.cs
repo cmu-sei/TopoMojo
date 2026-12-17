@@ -92,7 +92,7 @@ namespace TopoMojo.Api.Controllers
             )) return Forbid();
 
             return Ok(
-                await workspaceService.Create(model, Actor.Id, Actor.Name, Actor.IsCreator)
+                await workspaceService.Create(model, Actor.Id, Actor.Name, Actor.IsCreator, Actor.IsAdmin)
             );
         }
 
@@ -107,12 +107,16 @@ namespace TopoMojo.Api.Controllers
         public async Task<ActionResult<Workspace>> CloneWorkspace([FromRoute] string id)
         {
             if (!AuthorizeAny(
+                () => workspaceService.CanEdit(id, Actor.Id).Result
+            )) return Forbid();
+
+            if (!AuthorizeAny(
                 () => Actor.IsCreator,
                 () => workspaceService.CheckWorkspaceLimit(Actor.Id).Result
             )) return Forbid();
 
             return Ok(
-                await workspaceService.Clone(id)
+                await workspaceService.Clone(id, Actor)
             );
         }
 
@@ -381,7 +385,7 @@ namespace TopoMojo.Api.Controllers
                 () => workspaceService.CanEdit(id, Actor.Id).Result
             )) return Forbid();
 
-            await workspaceService.UpdateChallenge(id, model);
+            await workspaceService.UpdateChallenge(id, model, Actor.IsAdmin);
 
             // TODO: broadcast updated
 

@@ -15,8 +15,22 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="DiscUtils.Iso9660" Version="0.16.13" />
-    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.15" />
-    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+    <PackageReference Include="coverlet.MTP" Version="10.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!--
+      The Crucible API test harness: hosts TopoMojo.Api in process over TestServer (the real Startup), on a
+      Testcontainers PostgreSQL database per test with the real migrations. It brings WebApplicationFactory and
+      the SignalR client, which can be a later 10.0 patch than the API's own ASP.NET Core packages.
+    -->
+    <PackageReference Include="Crucible.Common.Testing" Version="0.1.0" />
+    <PackageReference Include="NSubstitute" Version="6.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Crucible.Common.Testing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\TopoMojo.Api\TopoMojo.Api.csproj" />

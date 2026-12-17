@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using TopoMojo.Api.Data;
 using TopoMojo.Api.Services;
 using Xunit;
+using TopoMojo.Api.Tests.Support;
 
 namespace TopoMojo.Api.Tests;
 
@@ -18,7 +19,7 @@ namespace TopoMojo.Api.Tests;
 /// Import rewrites a workspace id to this instance's tenant. Whether the imported document files
 /// land under the source id or the rewritten one, the orphan sweep must not delete them.
 /// </summary>
-public sealed class ImportedDocumentSweepTests
+public sealed class ImportedDocumentSweepTests(DatabaseFixture database) : DatabaseTestBase(database)
 {
     private const string Hex = "0123456789abcdef0123456789abcdef";
 
@@ -79,7 +80,7 @@ public sealed class ImportedDocumentSweepTests
     [InlineData("11111111-2222-3333-4444-555555555555", "tm")]
     public async Task SweepLeavesDocumentsImportedUnderAnotherInstancesId(string sourceId, string tenant)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
 
         string importedId = await Import(fixture, sourceId, tenant);
         string[] imported = Files(fixture);
@@ -96,7 +97,7 @@ public sealed class ImportedDocumentSweepTests
     [InlineData("tm" + "23456789abcdef0123456789abcdef", "tm")]
     public async Task SweepKeepsDocumentsImportedWithoutAnIdChange(string sourceId, string tenant)
     {
-        using var fixture = new DocRootFixture();
+        using var fixture = new DocRootFixture(NewContext());
 
         string importedId = await Import(fixture, sourceId, tenant);
         var reports = await CreateJanitor(fixture, tenant).CleanupOrphanedDocuments(Live);

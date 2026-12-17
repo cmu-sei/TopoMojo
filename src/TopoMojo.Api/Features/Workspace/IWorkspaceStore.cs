@@ -16,7 +16,7 @@ namespace TopoMojo.Api.Data.Abstractions
         Task<bool> CheckUserWorkspaceLimit(string userId);
         Task<bool> HasActiveGames(string id);
         Task<Workspace[]> DeleteStale(DateTimeOffset staleAfter, bool published, bool dryrun = true);
-        Task<Workspace> Clone(string id, string tenantId);
+        Task<Workspace> Clone(string id, string tenantId, string managerId, string managerName);
         IQueryable<Template> ListScopedTemplates();
         Task<int> CheckGamespaceCount(string id);
         Task DeleteWithTemplates(string id, Func<IEnumerable<Data.Template>, Task> templateAction);

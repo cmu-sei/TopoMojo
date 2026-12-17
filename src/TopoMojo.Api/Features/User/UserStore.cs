@@ -65,8 +65,9 @@ namespace TopoMojo.Api.Data
                 .FirstOrDefaultAsync(g =>
                     g.Id == isolationId
                 );
+            // a gamespace whose workspace was deleted has no audience
             if (gamespace != null)
-                return gamespace.Workspace.Audience.HasAnyToken(scope);
+                return gamespace.Workspace?.Audience.HasAnyToken(scope) ?? false;
 
             var workspace = await DbContext.Workspaces
                 .FirstOrDefaultAsync(g =>

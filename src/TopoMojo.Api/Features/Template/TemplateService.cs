@@ -93,17 +93,33 @@ namespace TopoMojo.Api.Services
         internal async Task<bool> HasValidAudience(string tid, string wid, string actor_scope)
         {
             var entity = await _store.Retrieve(tid);
-            var workspace = await _store.DbContext.Workspaces.FindAsync(wid);
-            string scope = $"{workspace.TemplateScope} {actor_scope}";
+            var workspace = wid is null ? null : await _store.DbContext.Workspaces.FindAsync(wid);
+            string scope = $"{workspace?.TemplateScope} {actor_scope}";
             return entity.IsPublished || entity.Audience.HasAnyToken(scope);
         }
 
-        internal async Task<bool> CanEditWorkspace(string id, string actorId)
+        /// <summary>
+        /// Whether <paramref name="parentId"/> is the template's current parent, or a template that could be
+        /// linked into the template's workspace (published, or its audience matches the workspace's template
+        /// scope or <paramref name="actorScope"/>).
+        /// </summary>
+        internal async Task<bool> IsParentOrLinkable(string templateId, string parentId, string actorScope)
         {
-            return await _store.DbContext.Workspaces
-                .Where(t => t.Id == id)
-                .SelectMany(w => w.Workers)
-                .AnyAsync(w => w.SubjectId == actorId);
+            var entity = await _store.Retrieve(templateId);
+
+            if (entity is null || parentId is null)
+                return false;
+
+            if (entity.ParentId == parentId)
+                return true;
+
+            return await _store.Retrieve(parentId) is not null
+                && await HasValidAudience(parentId, entity.WorkspaceId, actorScope);
+        }
+
+        internal async Task<string> WorkspaceIdOf(string templateId)
+        {
+            return (await _store.Retrieve(templateId))?.WorkspaceId;
         }
 
         public async Task<TemplateDetail> LoadDetail(string id)
@@ -211,9 +227,23 @@ namespace TopoMojo.Api.Services
             return tu.ToString();
         }
 
-        public async Task<Template> Update(ChangedTemplate template)
+        /// <summary>
+        /// Update a template. Unless <paramref name="sudo"/>, a changed ISO path must be in the template's
+        /// workspace folder or the public folder.
+        /// </summary>
+        public async Task<Template> Update(ChangedTemplate template, bool sudo = false)
         {
             var entity = await _store.Retrieve(template.Id);
+
+            if (
+                !sudo &&
+                template.Iso.NotEmpty() &&
+                template.Iso != entity.Iso &&
+                !IsoPathRule.IsInFolder(template.Iso, entity.WorkspaceId)
+            )
+            {
+                throw new ActionForbidden();
+            }
 
             Mapper.Map<ChangedTemplate, Data.Template>(template, entity);
 
@@ -449,10 +479,42 @@ namespace TopoMojo.Api.Services
                 ?? Guid.Empty.ToString()
             ;
 
-            return Mapper.Map<ConvergedTemplate>(entity)
+            var converged = Mapper.Map<ConvergedTemplate>(entity);
+
+            converged.Iso = CheckDeployIso(Logger, converged.Iso, entity.WorkspaceId, entity.Name, isolationTag);
+
+            return converged
                 .ToVirtualTemplate(isolationTag, _pod.GuestSettingSeparators)
                 .SetHostAffinity(entity.Workspace?.HostAffinity ?? false)
             ;
+        }
+
+        /// <summary>
+        /// The ISO path to mount at deploy. A stored path outside <paramref name="workspaceId"/>'s folder, the
+        /// VM's own (<paramref name="isolationTag"/>) folder and the public folder still deploys, with a warning; a
+        /// path with a <c>..</c> segment is not mounted.
+        /// </summary>
+        internal static string CheckDeployIso(ILogger logger, string iso, string workspaceId, string vmName, string isolationTag)
+        {
+            if (string.IsNullOrEmpty(iso))
+                return iso;
+
+            if (IsoPathRule.HasParentSegment(iso))
+            {
+                logger.LogWarning(
+                    "vm {vmName}#{isolationTag} has ISO path {iso} with a parent segment; deploying it with no ISO",
+                    vmName, isolationTag, iso);
+                return "";
+            }
+
+            if (!IsoPathRule.IsInFolder(iso, workspaceId, isolationTag))
+            {
+                logger.LogWarning(
+                    "vm {vmName}#{isolationTag} has ISO path {iso} outside its workspace's, its own and the public ISO folders",
+                    vmName, isolationTag, iso);
+            }
+
+            return iso;
         }
 
         public async Task<Dictionary<string, string>> ResolveKeys(string[] keys)
