@@ -15,7 +15,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" Version="4.0.4" />
     <PackageReference Include="DiscUtils.Iso9660" Version="0.16.13" />
-    <PackageReference Include="coverlet.MTP" Version="10.0.1" />
+    <PackageReference Include="coverlet.MTP" Version="10.1.1" />
   </ItemGroup>
   <ItemGroup>
     <!--
@@ -24,7 +24,7 @@
       the SignalR client, which can be a later 10.0 patch than the API's own ASP.NET Core packages.
     -->
     <PackageReference Include="Crucible.Common.Testing" Version="0.1.0" />
-    <PackageReference Include="NSubstitute" Version="6.0.0" />
+    <PackageReference Include="NSubstitute" Version="6.2.0" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Crucible.Common.Testing" />
